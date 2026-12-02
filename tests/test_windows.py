@@ -1,5 +1,7 @@
 """Kiểm tra trên Windows: ping (đọc thời gian/TTL), cơ chế tự thay file khi cập nhật."""
-import os, subprocess, sys, time
+import os, subprocess, sys, tempfile, time
+# không ghi đè thiết lập thật khi chạy trên máy người dùng
+os.environ.setdefault("QUETCAMERA_HOME", tempfile.mkdtemp(prefix="qc_testwin_"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import QuetCamera as Q
 

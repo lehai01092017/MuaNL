@@ -14,3 +14,5 @@ __pycache__/
 *.pem
 *.key
 selftest_out/
+exe_screens/
+selftest_py/

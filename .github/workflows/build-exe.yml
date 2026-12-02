@@ -27,6 +27,10 @@ jobs:
           "VERSION=$v" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           python QuetCamera.py --version
 
+      - name: Cài thư viện
+        shell: pwsh
+        run: python -m pip install -r requirements.txt pyinstaller pytest
+
       - name: Thử trên Windows (ping, quét, xuất Excel, tự cập nhật)
         shell: pwsh
         run: |
@@ -36,11 +40,33 @@ jobs:
           if (!(Test-Path cam.xlsx)) { throw "Quét không xuất được Excel" }
           python tests\test_windows.py
 
+      - name: pytest (ONVIF, camera giả, mắt cá, lưới Live view)
+        shell: pwsh
+        run: python -m pytest -q tests
+
+      - name: Selftest giao diện (bản .py)
+        shell: pwsh
+        run: |
+          python QuetCamera.py --selftest selftest_py
+          $code = $LASTEXITCODE
+          Get-Content selftest_py\selftest.json -Encoding utf8
+          if ($code -ne 0) { throw "selftest .py trượt (mã $code)" }
+
+      - name: Tải ảnh selftest .py
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-py
+          path: selftest_py
+          if-no-files-found: ignore
+
       - name: Đóng gói exe
         shell: pwsh
         run: |
-          pip install pyinstaller
-          pyinstaller --onefile --windowed --name QuetCamera QuetCamera.py
+          pyinstaller --noconfirm --onefile --windowed --name QuetCamera QuetCamera.py
+          $mb = [math]::Round((Get-Item dist\QuetCamera.exe).Length / 1MB, 1)
+          "QuetCamera.exe: $mb MB"
+          if ($mb -gt 150) { throw "exe quá 150 MB" }
 
       - name: Thử exe
         shell: pwsh
@@ -52,6 +78,17 @@ jobs:
           if ($p.HasExited) { throw "Giao diện bị tắt ngay (mã $($p.ExitCode))" }
           Stop-Process -Id $p.Id -Force
           "Giao diện chạy OK"
+          $s = Start-Process dist\QuetCamera.exe -ArgumentList '--selftest exe_screens' -Wait -PassThru
+          Get-Content exe_screens\selftest.json -Encoding utf8
+          if ($s.ExitCode -ne 0) { throw "selftest exe trượt (mã $($s.ExitCode))" }
+
+      - name: Tải ảnh selftest exe
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-exe
+          path: exe_screens
+          if-no-files-found: ignore
 
       - name: Đăng bản mới (nhánh quet-camera-exe + version.json cho tự cập nhật)
         shell: bash

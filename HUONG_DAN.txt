@@ -1,4 +1,5 @@
 CÔNG CỤ QUÉT CAMERA – IP, MAC, SERIAL (ONVIF) + PING DẢI IP
++ HÌNH ẢNH & FOCUS, XEM & ĐIỀU KHIỂN PTZ / MẮT CÁ, LIVE VIEW NHIỀU MÀN HÌNH
 Tác giả: Hailm – hai.le@tnnsi.vn
 ===========================================================
 
@@ -8,7 +9,9 @@ Tác giả: Hailm – hai.le@tnnsi.vn
      bấm "More info" (Thông tin thêm) -> "Run anyway" (Vẫn chạy).
 
 2. TAB "QUÉT CAMERA (ONVIF)"
-   - Dải IP: 192.168.1.1-254 | 10.0.0.0/24 | 192.168.1.10-192.168.2.50 (nhiều dải cách nhau dấu phẩy)
+   - Dải IP (mặc định 192.168.1.1-254). Ví dụ cách nhập hiện ngay dưới ô:
+       VD: 192.168.1.1-254 | 192.168.1.10-192.168.2.50 | 10.0.0.0/24 | 192.168.1.25, 192.168.5.1-100
+     Bấm mũi tên ở ô Dải IP để chọn lại các dải đã dùng gần đây.
    - Tài khoản: MỖI DÒNG MỘT TÀI KHOẢN, ngăn user và mật khẩu bằng ":" hoặc dấu cách hoặc "/":
          admin:123456
          admin Abc@2026
@@ -18,34 +21,93 @@ Tác giả: Hailm – hai.le@tnnsi.vn
      Cột "Tài khoản" cho biết camera đăng nhập được bằng user nào
      (trùng user thì ghi "admin (mật khẩu #2)" = mật khẩu ở dòng admin thứ 2).
    - Bấm "Quét" -> kết quả hiện dần; "Xuất Excel" để lưu.
+   - Quét xong, các camera "OK" được tự đưa vào DANH SÁCH CAMERA DÙNG CHUNG cho 3 tab mới
+     (mục 8–10). Danh sách được lưu lại, lần sau mở không cần quét lại.
 
 3. TAB "PING DẢI IP"
-   - Nhập dải IP, bấm "Ping": trạng thái Online/Offline, thời gian phản hồi (ms), TTL, MAC, tên máy.
-   - "Chỉ hiện IP online": bỏ tick để xem cả IP offline.
+   - Nhập dải IP, bấm "Ping": Online/Offline, phản hồi (ms), TB (ms), Mất (%), Gửi/Nhận, TTL, MAC, tên máy.
+   - PING LIÊN TỤC ĐỂ THEO DÕI: tick "Ping liên tục, mỗi … giây" rồi bấm Ping; chạy đến khi bấm Dừng.
+       + Dòng XANH = đang online, dòng ĐỎ = đang mất kết nối.
+       + Cột "Đổi trạng thái" ghi thời điểm IP mất/có lại kết nối gần nhất.
+       + Thanh trạng thái báo "⚠ vừa mất: …" / "✓ có lại: …"; tick "Kêu bíp" để có tiếng báo.
+       + Bấm tiêu đề "Trạng thái" để đưa các IP mất kết nối lên đầu.
+   - "Ẩn IP chưa từng online": bỏ tick để xem cả các IP không có thiết bị.
    - "Tra tên máy": lấy tên máy tính/thiết bị (chậm hơn).
 
-4. THAO TÁC TRÊN BẢNG (cả 2 tab)
+4. THAO TÁC TRÊN BẢNG
    - Mặc định sắp xếp theo IP.
    - Bấm tiêu đề cột để sắp xếp; bấm lại cột đó để đảo chiều (▲ tăng / ▼ giảm).
    - Sắp xếp nhiều cột: bấm lần lượt các cột, cột bấm SAU CÙNG được ưu tiên trước.
        Ví dụ: bấm "Model" rồi bấm "Hãng"  ->  sắp theo Hãng, cùng hãng thì theo Model.
        Số nhỏ cạnh mũi tên (▲1, ▲2) là thứ tự ưu tiên.
-   - "↺ Sắp theo IP" (hoặc bấm cột STT) để về mặc định.
-   - NHẤP ĐÚP một dòng để mở trang web của IP đó.
+   - "↺ Sắp theo IP" để về mặc định.
+   - Cột IP có QUẢ CẦU XANH: di chuột vào hiện bàn tay, BẤM để mở trang web của IP đó
+     (nhấp đúp vào chỗ khác trên dòng cũng mở web).
    - Xuất Excel giữ đúng thứ tự đang sắp xếp.
 
-5. TỰ CẬP NHẬT
+5. TỰ LƯU THIẾT LẬP
+   - Dải IP, các dải đã dùng, cổng, tài khoản, tuỳ chọn ping, kích thước cửa sổ, danh sách camera,
+     cấu hình mắt cá, bố cục Live view được lưu cho lần mở sau
+     (file %APPDATA%\QuetCamera\settings.json).
+   - Mật khẩu được MÃ HOÁ theo tài khoản Windows đang đăng nhập (người khác/máy khác không đọc được).
+
+6. TỰ CẬP NHẬT
    - Khi mở, công cụ tự kiểm tra bản mới (cần Internet). Có bản mới sẽ hỏi
      "Cập nhật ngay?" -> bấm Yes: tự tải, tự thay file và mở lại.
    - Nút "⟳ Kiểm tra cập nhật" và "ⓘ Giới thiệu" ở góc TRÊN BÊN PHẢI, cạnh số phiên bản.
    - Nếu lỗi, xem nhật ký: %TEMP%\quetcamera_update.log
 
-6. Ý NGHĨA CỘT "TRẠNG THÁI" (tab Quét camera)
+7. Ý NGHĨA CỘT "TRẠNG THÁI" (tab Quét camera)
    - OK                                   : đã lấy được hãng, model, firmware, serial
    - Sai cả N tài khoản (hoặc lệch giờ)   : có ONVIF nhưng không đăng nhập được
        -> kiểm tra mật khẩu; một số camera phải BẬT ONVIF và tạo user ONVIF riêng
    - Có thiết bị, không thấy ONVIF        : có thiết bị (PC, switch, NVR, camera tắt ONVIF…)
 
+8. TAB "HÌNH ẢNH & FOCUS" – chỉnh thông số hình ảnh, Auto Focus nhiều camera cùng lúc
+   - Bên trái là danh sách camera dùng chung. "＋ Thêm camera tay" để thêm camera không quét được
+     (nhập IP, cổng ONVIF, user, mật khẩu). "✕ Xoá khỏi danh sách" chỉ xoá khỏi app, không đụng camera.
+   - CHỌN CAMERA: bấm ô ☐ đầu dòng để chọn từng camera; tick "Chọn tất cả" (hoặc bấm tiêu đề cột ☑)
+     để chọn/bỏ toàn bộ các dòng đang hiện.
+   - Bấm một dòng = "camera đang trỏ": app đọc thông số của camera đó, hiện ảnh chụp nhỏ (làm mới mỗi giây),
+     thanh trượt lấy đúng dải min–max của camera (vd Độ sáng [0–100]).
+   - Mỗi thông số có ô "Áp dụng": CHỈ thông số được tick mới ghi. Kéo thanh trượt/đổi chế độ là tự tick.
+     Thông số: Độ sáng, Tương phản, Bão hoà màu, Độ nét, IrCut (ON/OFF/AUTO), WDR, Bù sáng ngược (BLC),
+     Phơi sáng (AUTO/MANUAL, thời gian, Gain, Iris), Cân bằng trắng (AUTO/MANUAL, Cr/Cb), Focus (AUTO/MANUAL).
+   - "✔ Áp dụng cho N camera đã chọn": ghi song song tối đa 8 camera, cột "Kết quả" báo từng camera:
+       OK | OK (Không hỗ trợ IrCut) | Thông số X ngoài dải [a–b] | Lỗi: …
+   - "◎ Auto Focus N camera đã chọn": camera ống kính motor tự lấy nét 1 lần
+     (ONVIF; Honeywell/Dahua và Vivotek có thêm lệnh riêng của hãng). Ống kính cố định báo "Không hỗ trợ".
+   - Focus − / + và Zoom − / +: GIỮ nút = chạy liên tục, NHẢ = dừng (camera đang trỏ).
+   - AN TOÀN: trước MỌI lần ghi, cấu hình cũ được sao lưu vào %APPDATA%\QuetCamera\backup\<IP>_<ngày_giờ>.xml.
+     "↶ Khôi phục" ghi lại bản sao lưu gần nhất cho các camera đã chọn.
+   - "💾 Xuất Excel": thông số hiện tại của các camera đã chọn (không chọn = tất cả).
+   - Tài khoản ONVIF cần quyền Operator/Admin mới ghi được.
+
+9. TAB "XEM & ĐIỀU KHIỂN" – xem luồng chính, điều khiển PTZ, camera mắt cá
+   - Chọn camera ở danh sách trái -> xem luồng chính, hình co giãn theo cửa sổ.
+   - PTZ (chỉ hiện với camera có PTZ): bàn phím 8 hướng + ⌂ Home, Zoom ±, thanh Tốc độ.
+     GIỮ nút = quay, NHẢ = dừng. Bấm vào hình rồi dùng PHÍM MŨI TÊN cũng điều khiển được.
+     Preset: chọn rồi "Gọi" (hoặc nhấp đúp); nhập tên rồi "Lưu" = tạo preset MỚI (không ghi đè preset có sẵn).
+   - Focus: Auto Focus, Focus − / + (giữ/nhả).
+   - MẮT CÁ: tick "Camera mắt cá", chọn Kiểu lắp (Trần / Tường / Bàn) và Chế độ:
+       1O gốc · 1P panorama 360° · 2P hai nửa 180° · 4R 4 vùng · 1O3R gốc + 3 vùng
+     App tự dò tâm và bán kính vòng tròn ảnh; sai thì sửa tay ô Tâm X / Y / Bán kính hoặc bấm "Tự dò".
+     Trên vùng R: KÉO CHUỘT = đổi hướng nhìn, CUỘN CHUỘT = zoom ảo. Thiết lập lưu theo từng IP.
+
+10. TAB "LIVE VIEW" – xem nhiều camera, nhiều màn hình
+   - Lưới 1 · 4 · 8 (1 lớn + 7 nhỏ) · 16 · 32 (8×4) · 64 (8×8).
+   - KÉO camera từ danh sách bên trái THẢ vào ô (nhấp đúp tên camera = đưa vào ô trống đầu tiên).
+   - Chuột phải vào ô: đổi camera, luồng chính/phụ/tự động, chế độ mắt cá, xoá khỏi ô.
+     Nhấp đúp ô = phóng to 1×1, nhấp đúp lại = trả lưới.
+   - Từ 9 ô trở lên tự dùng LUỒNG PHỤ cho nhẹ máy; 1–8 ô dùng luồng chính (đổi tay được).
+     Ô mất tín hiệu hiện "Mất kết nối – IP" và tự kết nối lại sau 5 giây.
+   - NHIỀU MÀN HÌNH: "⧉ Tách cửa sổ" mở thêm cửa sổ có lưới riêng – kéo sang màn hình khác;
+     F11 hoặc nút "⛶" = toàn màn hình trên màn hình đang đứng, Esc = thoát.
+   - BỐ CỤC: "Lưu thành…" đặt tên bố cục (lưu cả các cửa sổ tách: màn hình, vị trí, lưới, camera từng ô);
+     chọn ở ô "Bố cục" để mở lại; "Xoá" để xoá. Mở app tự khôi phục bố cục lần trước.
+     Màn hình đã lưu không còn (rút bớt màn hình) -> cửa sổ được đưa về màn hình chính, giữ nội dung.
+
 Dòng lệnh:
    QuetCamera.py --range 192.168.1.1-254 --cred admin:123 --cred admin:456 --out DanhSach.xlsx
    QuetCamera.py --ping 192.168.1.1-254 --out Ping.xlsx
+   QuetCamera.py --selftest thu_muc_anh     (tự kiểm tra giao diện với camera giả, dùng cho bảo trì)
