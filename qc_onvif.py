@@ -7,6 +7,7 @@ import glob
 import hashlib
 import os
 import re
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -64,10 +65,18 @@ def tag(xml, name):
     return m.group(1).strip() if m else ""
 
 
+# Camera trong LAN hay chuyển HTTP -> HTTPS với chứng chỉ tự ký: không kiểm tra chứng chỉ
+_SSL = ssl._create_unverified_context()
+
+
 def _opener(url, user, password):
     mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+    p = urllib.parse.urlsplit(url)
+    for scheme in ("http", "https"):                 # tài khoản dùng được cả khi bị chuyển sang https
+        mgr.add_password(None, f"{scheme}://{p.hostname}", user or "", password or "")
     mgr.add_password(None, url, user or "", password or "")
-    return urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(mgr),
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=_SSL),
+                                       urllib.request.HTTPDigestAuthHandler(mgr),
                                        urllib.request.HTTPBasicAuthHandler(mgr))
 
 
@@ -517,6 +526,16 @@ class Camera:
         self.call("imaging", f'<Move xmlns="{NS_IMAGING}" xmlns:tt="{NS_TT}"><VideoSourceToken>{escape(vs)}'
                              f"</VideoSourceToken><Focus><tt:{mode}>{inner}</tt:{mode}></Focus></Move>")
 
+    def focus_continuous(self, vs, frac):
+        """Focus liên tục, tốc độ = frac (−1..1) × tốc độ tối đa camera báo (có camera dùng −100..100)."""
+        if getattr(self, "_focus_max", None) is None:
+            try:
+                rng = (self.move_options(vs).get("Continuous") or {}).get("Speed") or {}
+                self._focus_max = float(rng.get("max") or 1.0)
+            except OnvifError:
+                self._focus_max = 1.0
+        self.focus_move(vs, "Continuous", round(frac * self._focus_max, 3))
+
     def focus_stop(self, vs):
         self.call("imaging", f'<Stop xmlns="{NS_IMAGING}"><VideoSourceToken>{escape(vs)}</VideoSourceToken></Stop>')
 
@@ -656,6 +675,11 @@ def _maker_key(cam):
     return ""
 
 
+DEFAULT_RTSP = {
+    "vivotek": ("/live1s1.sdp", "/live1s2.sdp"),
+    "dahua": ("/cam/realmonitor?channel=1&subtype=0", "/cam/realmonitor?channel=1&subtype=1"),
+}
+
 CGI_AUTOFOCUS = {
     "dahua": "/cgi-bin/devVideoInput.cgi?action=autoFocus",
     "vivotek": "/cgi-bin/admin/remotefocus.cgi?function=auto",
@@ -677,12 +701,17 @@ def auto_focus(cam, vs, backup_folder, wait=3.0):
             if "Focus.AutoFocusMode" in cur:
                 backup_imaging(cam, vs, backup_folder)
                 orig = cur["Focus.AutoFocusMode"]
+                if orig.upper() == "AUTO":
+                    # đang AUTO: gửi lại AUTO không làm gì -> MANUAL rồi AUTO để camera lấy nét lại
+                    cam.set_imaging(vs, {"Focus.AutoFocusMode": "MANUAL"}, cur, persist=False)
+                    time.sleep(0.3)
+                    cam.set_imaging(vs, {"Focus.AutoFocusMode": "AUTO"}, cur, persist=False)
+                    time.sleep(wait)
+                    return True, "ONVIF: MANUAL → AUTO (camera vốn để AUTO)"
                 cam.set_imaging(vs, {"Focus.AutoFocusMode": "AUTO"}, cur, persist=False)
                 time.sleep(wait)
-                if orig.upper() == "MANUAL":
-                    cam.set_imaging(vs, {"Focus.AutoFocusMode": "MANUAL"}, cur, persist=False)
-                    return True, "ONVIF: AUTO 3 s rồi trả về MANUAL"
-                return True, "ONVIF: AutoFocusMode=AUTO"
+                cam.set_imaging(vs, {"Focus.AutoFocusMode": orig}, cur, persist=False)
+                return True, f"ONVIF: AUTO {wait:g} s rồi trả về {orig}"
             tried.append("ONVIF: camera không có Focus")
         except AuthError:
             raise
@@ -698,8 +727,8 @@ def auto_focus(cam, vs, backup_folder, wait=3.0):
                 return True, f"CGI {key.capitalize()}"
             tried.append(f"CGI {key}: camera trả lời không hỗ trợ")
         except urllib.error.HTTPError as e:
-            tried.append(f"CGI {key}: " + ("không hỗ trợ" if e.code in (400, 404, 501) else
-                                           "sai tài khoản" if e.code in (401, 403) else f"HTTP {e.code}"))
+            tried.append(f"CGI {key}: " + ("sai tài khoản" if e.code in (401, 403) else
+                                           f"không hỗ trợ (HTTP {e.code})"))
         except OSError as e:
             tried.append(f"CGI {key}: {e}")
     return False, "Không hỗ trợ Auto Focus (" + "; ".join(tried) + ")"
@@ -740,6 +769,12 @@ def enrich(ip, port, user, password, web_port=None, timeout=4):
             pass
         vs = main["vs_token"]
         info["ptz"] = bool(cam.services.get("ptz")) and any(p["ptz"] for p in profs)
+    if not info.get("main_uri"):
+        key = _maker_key(cam)
+        if key in DEFAULT_RTSP:
+            main, sub = DEFAULT_RTSP[key]
+            info.update(main_uri=f"rtsp://{ip}:554{main}", sub_uri=f"rtsp://{ip}:554{sub}",
+                        stream_note="RTSP mặc định của hãng (camera không trả profile ONVIF)")
     if not vs:
         try:
             vs = (cam.video_sources() or [""])[0]

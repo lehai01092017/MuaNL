@@ -1,19 +1,31 @@
 # -*- coding: utf-8 -*-
-"""Đọc luồng video (RTSP hoặc file) bằng OpenCV chạy nền: mỗi luồng một thread, chỉ giữ khung mới nhất,
-tự kết nối lại sau 5 s. StreamPool dùng chung luồng giữa các tab/ô (đếm tham chiếu)."""
+"""Đọc luồng video (RTSP hoặc file) chạy nền: mỗi luồng một thread, chỉ giữ khung mới nhất,
+tự kết nối lại sau 5 s. StreamPool dùng chung luồng giữa các tab/ô (đếm tham chiếu).
+
+Giải mã bằng PyAV (FFmpeg) – mở được NHIỀU luồng song song. OpenCV (cv2.VideoCapture) chỉ là dự phòng:
+OpenCV khoá chung khi mở luồng nên mở tuần tự (đo trên LAN TNN: 7 camera mất ~17 s, PyAV ~1.2 s)."""
 import os
 import threading
 import time
 
-os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|timeout;5000000")
+os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS",
+                      "rtsp_transport;tcp|timeout;5000000|analyzeduration;500000|probesize;1000000")
 
 import cv2  # noqa: E402
 
+try:
+    import av  # noqa: E402
+    av.logging.set_level(av.logging.PANIC)       # không in cảnh báo giải mã ra màn hình
+except Exception:                                 # pragma: no cover
+    av = None
+
 RECONNECT_S = 5.0
+MAX_FPS = 16           # chỉ đổi khung sang ảnh tối đa 16 lần/giây (vẫn giải mã mọi khung cho đúng H.264)
+AV_OPTS = {"rtsp_transport": "tcp", "analyzeduration": "500000", "probesize": "1000000", "fflags": "nobuffer"}
 
 
 class StreamReader(threading.Thread):
-    def __init__(self, url, name=""):
+    def __init__(self, url, name="", backend=None):
         super().__init__(daemon=True, name=f"stream-{name or url[-20:]}")
         self.url, self.label = url, name
         self.frame, self.frame_time, self.frames = None, 0.0, 0
@@ -24,6 +36,7 @@ class StreamReader(threading.Thread):
         self._run = threading.Event()
         self._run.set()
         self.is_file = os.path.exists(url)
+        self.backend = backend or ("av" if av is not None else "cv2")
 
     # --- điều khiển ---
     def pause(self):
@@ -47,60 +60,89 @@ class StreamReader(threading.Thread):
     def alive(self, max_age=3.0):
         return self.frame is not None and time.time() - self.frame_time < max_age
 
+    def _keep_going(self):
+        return not self._stop.is_set() and self._run.is_set()
+
+    def _put(self, img):
+        with self._lock:
+            self.frame, self.frame_time = img, time.time()
+            self.frames += 1
+        self.status = "OK"
+
+    def _wait_paused(self):
+        self.status = "Tạm dừng"
+        self._run.wait()
+
     # --- vòng đọc ---
-    def _open(self):
+    def run(self):
+        while not self._stop.is_set():
+            if not self._run.is_set():
+                self._wait_paused()
+                continue
+            self.status = "Đang kết nối"
+            try:
+                got = self._read_av() if self.backend == "av" else self._read_cv2()
+            except Exception as e:      # noqa: BLE001
+                self.error = str(e)[:200]
+                got = False
+            if not self._keep_going():
+                continue
+            if self.is_file and got:
+                continue                # file thử: chạy vòng lặp
+            self.status = "Mất kết nối"
+            self._stop.wait(RECONNECT_S)
+
+    def _read_av(self):
+        """Đọc tới khi hết luồng / lỗi / tạm dừng. Trả về True nếu đã có ít nhất một khung."""
+        got = False
+        container = av.open(self.url, options=None if self.is_file else AV_OPTS, timeout=(5.0, 5.0))
+        try:
+            stream = container.streams.video[0]
+            # KHÔNG dùng frame-threading: thoát giữa chừng (tạm dừng) khi có luồng giải mã con làm treo cả app.
+            stream.codec_context.thread_type = "SLICE"
+            rate = float(stream.average_rate or 0) if self.is_file else 0
+            step = 1.0 / rate if 1 <= rate <= 60 else 0
+            last = 0.0
+            for packet in container.demux(stream):      # đọc từng gói, tự giải mã -> dừng sạch sẽ
+                if not self._keep_going():
+                    break
+                for frame in packet.decode():
+                    now = time.time()
+                    if now - last >= 1.0 / MAX_FPS:
+                        self._put(frame.to_ndarray(format="bgr24"))
+                        last = now
+                        got = True
+                    if step:
+                        time.sleep(step)
+        finally:
+            container.close()
+        return got
+
+    def _read_cv2(self):
+        got = False
         cap = cv2.VideoCapture(self.url) if self.is_file else cv2.VideoCapture(self.url, cv2.CAP_FFMPEG)
         try:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        except Exception:
-            pass
-        return cap
-
-    def run(self):
-        cap = None
-        fps_sleep = 0.0
-        while not self._stop.is_set():
-            if not self._run.is_set():
-                if cap is not None:            # tạm ngừng: nhả kết nối để không tốn băng thông/CPU
-                    cap.release()
-                    cap = None
-                self.status = "Tạm dừng"
-                self._run.wait()
-                continue
-            if cap is None:
-                self.status = "Đang kết nối"
-                cap = self._open()
-                if not cap.isOpened():
-                    cap.release()
-                    cap = None
-                    self.status = "Mất kết nối"
-                    self._stop.wait(RECONNECT_S)
-                    continue
-                fps = cap.get(cv2.CAP_PROP_FPS) or 0
-                fps_sleep = 1.0 / fps if self.is_file and 1 <= fps <= 60 else 0.0
-            ok, frame = cap.read()
-            if not ok or frame is None:
-                if self.is_file:
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)     # file thử: chạy vòng lặp
-                    ok, frame = cap.read()
+            if not cap.isOpened():
+                return False
+            fps = cap.get(cv2.CAP_PROP_FPS) or 0
+            step = 1.0 / fps if self.is_file and 1 <= fps <= 60 else 0
+            while self._keep_going():
+                ok, frame = cap.read()
                 if not ok or frame is None:
-                    cap.release()
-                    cap = None
-                    self.status = "Mất kết nối"
-                    self._stop.wait(RECONNECT_S)
-                    continue
-            with self._lock:
-                self.frame, self.frame_time = frame, time.time()
-                self.frames += 1
-            self.status = "OK"
-            if fps_sleep:
-                time.sleep(fps_sleep)
-        if cap is not None:
+                    break
+                self._put(frame)
+                got = True
+                if step:
+                    time.sleep(step)
+        finally:
             cap.release()
+        return got
 
 
 class StreamPool:
-    """Dùng chung StreamReader theo URL. acquire/release đếm tham chiếu; hết người dùng thì dừng sau `linger` s."""
+    """Dùng chung StreamReader theo URL. acquire/release đếm tham chiếu; hết người dùng thì tạm dừng,
+    quá `linger` giây thì dừng hẳn (sweep)."""
 
     def __init__(self, linger=3.0):
         self._readers, self._refs, self._idle = {}, {}, {}
@@ -133,7 +175,6 @@ class StreamPool:
         return self._readers.get(url)
 
     def sweep(self):
-        """Dừng hẳn các luồng không ai dùng quá `linger` giây."""
         now = time.time()
         with self._lock:
             for url, t in list(self._idle.items()):
@@ -156,11 +197,6 @@ class StreamPool:
 
 
 POOL = StreamPool()
-
-
-def to_photo_array(frame):
-    """BGR -> RGB cho PIL."""
-    return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
 
 def fit_into(frame, w, h, keep_aspect=True):

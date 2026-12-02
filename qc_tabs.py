@@ -565,7 +565,7 @@ class ImagingTab:
         cam, info, ip = self._cam_vs()
         if cam:
             self._motion = ("focus", cam, info)
-            self.app.worker.submit(cam.focus_move, info.get("vs_token") or "", "Continuous", 0.5 * direction,
+            self.app.worker.submit(cam.focus_continuous, info.get("vs_token") or "", 0.5 * direction,
                                    serial=True, error=lambda e: self.v_status.set(f"{ip}: Focus – {e}"))
 
     def zoom(self, direction):
@@ -849,7 +849,7 @@ class ViewTab:
         if not cam:
             return
         self.moving = ("focus", cam, info)
-        self.app.worker.submit(cam.focus_move, info.get("vs_token") or "", "Continuous", 0.5 * d, serial=True,
+        self.app.worker.submit(cam.focus_continuous, info.get("vs_token") or "", 0.5 * d, serial=True,
                                error=self._err("Focus"))
 
     def ptz_release(self):
@@ -1162,6 +1162,7 @@ class LiveTab:
     def _info_tick(self):
         try:
             from qc_video import POOL
+            POOL.sweep()                         # dừng hẳn các luồng không ô nào dùng nữa
             n = len(POOL.active())
             self.v_info.set(f"{n} luồng đang giải mã" + (f", {len(self.windows)} cửa sổ tách" if self.windows else ""))
         finally:

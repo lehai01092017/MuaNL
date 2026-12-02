@@ -10,7 +10,10 @@
   **tách cửa sổ nhiều màn hình**, F11 toàn màn hình, **lưu/nạp bố cục** (tự khôi phục khi mở, màn hình mất -> về màn hình chính).
 - Danh sách camera dùng chung (lấy từ tab Quét hoặc thêm tay), lưu trong thiết lập, mật khẩu mã hoá DPAPI.
 - Tách mã thành module `qc_*.py`; camera ONVIF giả + pytest; `--selftest` chụp ảnh giao diện; CI chạy pytest + selftest + thử exe.
-- Exe ~75 MB (thêm OpenCV).
+- Đọc luồng bằng **PyAV** (mở nhiều camera song song; OpenCV chỉ dự phòng vì khoá mở tuần tự: 7 camera ~17 s -> ~1,2 s).
+- Thử camera thật (L4): HTTPS tự ký khi gọi CGI, tốc độ Focus theo dải MoveOptions của camera (vd −100..100),
+  Auto Focus khi camera đang AUTO (MANUAL -> AUTO), RTSP mặc định của hãng khi camera không trả profile.
+- Exe ~101 MB (OpenCV + PyAV).
 
 ## v1 (1.1 – 1.7)
 - Quét ONVIF (IP, MAC, hãng, model, firmware, serial), nhiều tài khoản, ping dải IP / ping liên tục, sắp xếp nhiều cột,

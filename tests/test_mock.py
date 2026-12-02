@@ -143,3 +143,16 @@ def test_no_ptz_service(cams):
     assert not info["ptz"]
     with pytest.raises(O.NotSupported):
         cam.ptz_stop("main")
+
+
+def test_focus_speed_scaled_and_af_from_auto(cams, tmp_path):
+    m = cams("motor")
+    cam, info = cam_of(m)
+    m.clear()
+    cam.focus_continuous(info["vs_token"], 0.5)          # mock: tốc độ -1..1 -> 0.5
+    assert "<tt:Speed>0.5</tt:Speed>" in m.bodies("Move")[0]
+    m.imaging["Focus.AutoFocusMode"] = "AUTO"
+    m.clear()
+    ok, how = O.auto_focus(cam, info["vs_token"], str(tmp_path), wait=0.1)
+    sets = [O.parse_imaging_settings(b)["Focus.AutoFocusMode"] for b in m.bodies("SetImagingSettings")]
+    assert ok and sets == ["MANUAL", "AUTO"] and m.imaging["Focus.AutoFocusMode"] == "AUTO"

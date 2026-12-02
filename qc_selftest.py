@@ -75,7 +75,6 @@ class Runner:
     def start(self):
         self.root.lift()
         self.root.attributes("-topmost", True)
-        self.root.after(500, lambda: self.root.attributes("-topmost", False))
         self._next()
 
     def _next(self):
@@ -313,6 +312,7 @@ class Runner:
         t.set_grid(4)
         w = t.detach(4, [{"ip": m.host} for m in self.mocks[:4]], [60, 60, 900, 560])
         self.extra_windows.append(w.top)
+        w.top.attributes("-topmost", True)
         yield from self.wait_until(lambda: w.grid.frames_ok() >= 4, timeout=20, msg="cửa sổ tách không có hình")
         expect(len(t.windows) == 1, "chưa có cửa sổ tách")
         self.shot_window = w.top
