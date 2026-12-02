@@ -46,7 +46,6 @@ CAM_COLUMNS = ["STT", "IP", "MAC", "Hãng", "Model", "Firmware", "Serial", "Hard
                "Cổng ONVIF", "Tài khoản", "Trạng thái"]
 PING_COLUMNS = ["STT", "IP", "Trạng thái", "Phản hồi (ms)", "TB (ms)", "Mất (%)", "Gửi/Nhận", "TTL", "MAC",
                 "Tên máy", "Đổi trạng thái"]
-NUMERIC_COLS = {"STT", "Cổng ONVIF", "Phản hồi (ms)", "TB (ms)", "Mất (%)", "TTL"}
 # Biểu tượng quả cầu 16x16 (PNG) trước mỗi IP
 GLOBE_PNG = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAACq0lEQVR4XqWTO2hUQRSG/5m59+7du5vdZLOJ2UfQ+ExERESiQQsLRS1ECxPT2ghaKDZiJ3YiiNhEsLH20dhZW4tEiBgTEk1Mso/cvftIsnfvY2ZkVg2xEdEDUwzzfwfmP/8BttaoZFuv+buLKXX+pCGbj3clxT0icOV9T186fs2MaGchgl1SSlBmzLle+KZorz/Bs8Orm1rgZ4Of8Labk5dT6dSj3t5UplCuIvC9dn8BDbm+FGq1eqFSrtwqPT70/BdD8EIyjBGeuz11KZ5MvzSpD7fphtGoRpMxg6xWW4hZmqw1fBGLRTVXGNio26PLDw68UiwBJMne+ZRiYNOE0u5jQ11iabXJsmkL6U4T7z/bODLYg7eTRezOxfmH+XXKOa+EMhxcuT/kUIDIVktc37enP31+JMOHBrpYsxUiEdPR8kIEgUQsqkEIgYFckl08keFKqxjFUlx9p0cNdmGoPyr7+2Kk6YbwA45MtwVKVX+gO2EgojNUGx5yvVGyL2tKxShW69B5IqLT7bazRmrVkHqBRBhKLBTX4TQ8eAHH7NIa/FCg5DQBSOqFlChGsVqHclkITC/UAe5DSAKfC3z8Um1D6huTsxW4HsdiaQOligvJ9DajWLoSsEbAsXD8UF6OndopTg/nYEUYzo3kcXR/D5JxA5dO7mh7oswcPzMgRg7mpWIUS/H0SOD6/PXMSosU7Ka0TA2GzlByXAgh1ZDgrPltX1LJCIq2K+dKHtlo8deK1ZTCND9NTM8s3piZY93De5PcMjVWWw/Q02lC1wnUVJSh88t1PvV1gwnObcuiEzVI8ldB6koYsuy4Iha3NJcbaDj2aPHhjyBRlUIVS5WsWrk47ocoZPI5JaTfbI+0OCFLjqS9mawWcFKol4vjbVjFf4zw/16m3+sf1vk78d+KOQtvMmYAAAAASUVORK5CYII="
 
@@ -118,11 +117,7 @@ def cred_label(creds, idx):
     return user if len(same) == 1 else f"{user} (mật khẩu #{same.index(idx) + 1})"
 
 
-def ip_key(ip):
-    try:
-        return int(ipaddress.ip_address(ip))
-    except ValueError:
-        return 0
+from qc_ui import ip_key, sort_rows, write_xlsx, NUMERIC_COLS  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------- mạng
@@ -437,100 +432,33 @@ def schedule_replace(new_path, target_path, pid, restart_cmd=None):
     return bat
 
 
-# ---------------------------------------------------------------- xuất Excel (.xlsx, không cần thư viện)
-def write_xlsx(path, rows, columns, title="Danh sách"):
-    def cell(ref, v, s=0):
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            return f'<c r="{ref}" s="{s}"><v>{v}</v></c>'
-        return f'<c r="{ref}" s="{s}" t="inlineStr"><is><t xml:space="preserve">{escape(str(v))}</t></is></c>'
-
-    def col(i):
-        s, i = "", i + 1
-        while i:
-            i, r = divmod(i - 1, 26)
-            s = chr(65 + r) + s
-        return s
-
-    data = [columns] + [[i + 1] + [r.get(c, "") for c in columns[1:]] for i, r in enumerate(rows)]
-    widths = [max(6, min(40, max(len(str(row[ci])) for row in data) + 2)) for ci in range(len(columns))]
-    last = f"{col(len(columns) - 1)}{len(data)}"
-    sheet = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-             '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>']
-    sheet += [f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths)]
-    sheet.append("</cols><sheetData>")
-    for ri, row in enumerate(data):
-        sheet.append(f'<row r="{ri + 1}">' + "".join(cell(f"{col(ci)}{ri + 1}", v, 1 if ri == 0 else 0)
-                                                    for ci, v in enumerate(row)) + "</row>")
-    sheet.append(f'</sheetData><autoFilter ref="A1:{last}"/></worksheet>')
-    styles = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-              '<fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>'
-              '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
-              '<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/><bgColor indexed="64"/></patternFill></fill></fills>'
-              '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
-              '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-              '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-              '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
-              '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
-    t = escape(title[:31])
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml",
-                   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                   '<Default Extension="xml" ContentType="application/xml"/>'
-                   '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-                   '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-                   '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
-        z.writestr("_rels/.rels",
-                   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
-        z.writestr("xl/workbook.xml",
-                   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-                   'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
-                   f'<sheet name="{t}" sheetId="1" r:id="rId1"/></sheets>'
-                   f'<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">\'{t}\'!$A$1:${col(len(columns) - 1)}${len(data)}</definedName></definedNames></workbook>')
-        z.writestr("xl/_rels/workbook.xml.rels",
-                   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-                   '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
-        z.writestr("xl/styles.xml", styles)
-        z.writestr("xl/worksheets/sheet1.xml", "".join(sheet))
-
-
-# ---------------------------------------------------------------- sắp xếp nhiều cột
-def sort_rows(rows, keys):
-    """keys: [(cột, giảm_dần), ...] – phần tử đầu là ưu tiên cao nhất. Ô trống luôn nằm cuối."""
-    out = sorted(rows, key=lambda r: ip_key(r.get("IP", "")))   # mặc định / phân định cuối: theo IP
-    for col, rev in reversed(keys):
-        def k(r, c=col):
-            v = r.get(c, "")
-            if c == "IP":
-                return ip_key(v)
-            if c in NUMERIC_COLS:
-                try:
-                    return float(v)
-                except (TypeError, ValueError):
-                    return float("-inf")
-            return str(v).lower()
-        filled = [r for r in out if r.get(col, "") not in ("", None)]
-        blank = [r for r in out if r.get(col, "") in ("", None)]
-        out = sorted(filled, key=k, reverse=rev) + blank
-    return out
-
-
 # ---------------------------------------------------------------- giao diện
-def run_gui():
+def enable_dpi_awareness():
+    """Toạ độ đúng khi các màn hình có tỷ lệ (scale) khác nhau. Phải gọi trước tk.Tk()."""
+    if not IS_WIN:
+        return
+    import ctypes
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)          # per-monitor
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def run_gui(selftest_dir=None):
+    enable_dpi_awareness()
     import tkinter as tk
     from tkinter import ttk, messagebox, filedialog
+    from qc_ui import make_sort_table
+    import qc_tabs
 
     cfg = load_settings()
     root = tk.Tk()
     root.title(f"{APP_NAME} – IP, MAC, Serial (ONVIF)   ·   phiên bản {APP_VERSION}")
-    root.geometry(cfg.get("geometry") or "1280x720")
-    try:
-        root.tk.call("tk", "scaling", 1.3)
-    except Exception:
-        pass
+    root.geometry(cfg.get("geometry") or "1366x800")
+    qc_tabs.apply_scaling(root)
     globe = tk.PhotoImage(data=GLOBE_PNG)
     q = queue.Queue()
     EXAMPLES = ("VD: 192.168.1.1-254   |   192.168.1.10-192.168.2.50   |   10.0.0.0/24   |   "
@@ -540,108 +468,7 @@ def run_gui():
         h = [value] + [x for x in history if x != value]
         return h[:12]
 
-    class SortTable:
-        """Bảng kết quả. Cột IP có quả cầu: di chuột hiện bàn tay, bấm để mở web.
-        Bấm tiêu đề để sắp xếp (bấm nhiều cột = sắp theo nhiều cột); nhấp đúp dòng cũng mở web."""
-
-        def __init__(self, parent, columns, widths, row_tag=None):
-            self.columns = columns                                   # dùng khi xuất Excel
-            self.view = [c for c in columns if c not in ("STT", "IP")]
-            self.rows, self.keys, self.shown, self.filter, self.row_tag = [], [], [], None, row_tag
-            frame = ttk.Frame(parent)
-            frame.pack(fill="both", expand=True)
-            self.tv = ttk.Treeview(frame, columns=self.view, show="tree headings")
-            self.tv.heading("#0", text="IP", command=lambda: self.click_header("IP"))
-            self.tv.column("#0", width=widths.get("IP", 150), stretch=False, anchor="w")
-            for c in self.view:
-                self.tv.heading(c, text=c, command=lambda c=c: self.click_header(c))
-                self.tv.column(c, width=widths.get(c, 110), anchor="w")
-            self.tv.tag_configure("on", foreground="#1B7F2A")
-            self.tv.tag_configure("off", foreground="#C62828", background="#FDECEA")
-            sb = ttk.Scrollbar(frame, orient="vertical", command=self.tv.yview)
-            self.tv.configure(yscrollcommand=sb.set)
-            sb.pack(side="right", fill="y")
-            self.tv.pack(side="left", fill="both", expand=True)
-            self.tv.bind("<Motion>", self.on_motion)
-            self.tv.bind("<Leave>", lambda e: self.tv.configure(cursor=""))
-            self.tv.bind("<ButtonRelease-1>", self.on_click)
-            self.tv.bind("<Double-1>", self.on_double)
-
-        # --- mở web ---
-        def _ip_cell(self, e):
-            return (self.tv.identify_row(e.y) and self.tv.identify_column(e.x) == "#0"
-                    and self.tv.identify_region(e.x, e.y) in ("tree", "cell"))
-
-        def on_motion(self, e):
-            self.tv.configure(cursor="hand2" if self._ip_cell(e) else "")
-
-        def open_row(self, item):
-            r = self.shown[int(item)]
-            webbrowser.open(r.get("_web") or f"http://{r['IP']}")
-
-        def on_click(self, e):
-            if self._ip_cell(e):
-                self.open_row(self.tv.identify_row(e.y))
-
-        def on_double(self, e):
-            item = self.tv.identify_row(e.y)
-            if item and not self._ip_cell(e) and self.tv.identify_region(e.x, e.y) == "cell":
-                self.open_row(item)
-
-        # --- sắp xếp ---
-        def click_header(self, col):
-            if self.keys and self.keys[0][0] == col:
-                self.keys[0] = (col, not self.keys[0][1])             # bấm lại cột chính: đảo chiều
-            else:
-                self.keys = ([(col, False)] + [k for k in self.keys if k[0] != col])[:4]
-            self.render()
-
-        def reset_sort(self):
-            self.keys = []
-            self.render()
-
-        def set_rows(self, rows):
-            self.rows = list(rows)
-            self.render()
-
-        def add_row(self, row):
-            self.rows.append(row)
-
-        def visible(self):
-            return sort_rows([r for r in self.rows if self.filter is None or self.filter(r)], self.keys)
-
-        def render(self):
-            def mark(c):
-                for i, (k, rev) in enumerate(self.keys):
-                    if k == c:
-                        return f"  {'▼' if rev else '▲'}{i + 1 if len(self.keys) > 1 else ''}"
-                return ""
-            self.tv.heading("#0", text="IP" + mark("IP"))
-            for c in self.view:
-                self.tv.heading(c, text=c + mark(c))
-            top = self.tv.yview()[0]
-            self.tv.delete(*self.tv.get_children())
-            self.shown = self.visible()
-            for i, r in enumerate(self.shown):
-                tag = self.row_tag(r) if self.row_tag else ""
-                self.tv.insert("", "end", iid=str(i), text=" " + r.get("IP", ""), image=globe,
-                               values=[r.get(c, "") for c in self.view], tags=(tag,) if tag else ())
-            self.tv.yview_moveto(top)
-
-        def export(self, title, prefix):
-            if not self.rows:
-                return None
-            name = prefix + dt.datetime.now().strftime("%Y%m%d_%H%M") + ".xlsx"
-            path = filedialog.asksaveasfilename(defaultextension=".xlsx", initialfile=name,
-                                                filetypes=[("Excel", "*.xlsx")])
-            if path:
-                write_xlsx(path, self.visible(), self.columns, title)
-                try:
-                    os.startfile(path)
-                except Exception:
-                    pass
-                return path
-            return None
+    SortTable = make_sort_table(tk, ttk, filedialog)
 
     # ===================== THANH TRÊN: TÊN, PHIÊN BẢN, CẬP NHẬT, GIỚI THIỆU =====================
     header = ttk.Frame(root)
@@ -689,7 +516,7 @@ def run_gui():
     ttk.Label(t1, text="Bấm vào IP (biểu tượng quả cầu) để mở trang web. Bấm tiêu đề cột để sắp xếp – "
                        "bấm thêm cột khác để sắp theo nhiều cột (vd bấm Model rồi bấm Hãng = theo Hãng, cùng hãng theo Model).",
               foreground="#555").pack(fill="x", pady=(8, 4))
-    cam = SortTable(t1, CAM_COLUMNS, {"IP": 150, "MAC": 140, "Hãng": 100, "Model": 140, "Firmware": 160,
+    cam = SortTable(t1, CAM_COLUMNS, globe=globe, widths={"IP": 150, "MAC": 140, "Hãng": 100, "Model": 140, "Firmware": 160,
                                       "Serial": 180, "Hardware ID": 100, "Cổng ONVIF": 80,
                                       "Tài khoản": 140, "Trạng thái": 240})
     bar1 = ttk.Progressbar(t1, mode="determinate")
@@ -784,7 +611,7 @@ def run_gui():
     ttk.Label(t2, text="Xanh = online, đỏ = mất kết nối. Bấm vào IP để mở web. Bấm tiêu đề cột để sắp xếp "
                        "(vd bấm Trạng thái để đưa các IP mất kết nối lên đầu).",
               foreground="#555").pack(fill="x", pady=(8, 4))
-    pt = SortTable(t2, PING_COLUMNS, {"IP": 150, "Trạng thái": 80, "Phản hồi (ms)": 100, "TB (ms)": 70,
+    pt = SortTable(t2, PING_COLUMNS, globe=globe, widths={"IP": 150, "Trạng thái": 80, "Phản hồi (ms)": 100, "TB (ms)": 70,
                                       "Mất (%)": 65, "Gửi/Nhận": 80, "TTL": 50, "MAC": 140,
                                       "Tên máy": 200, "Đổi trạng thái": 170},
                    row_tag=lambda r: "on" if r.get("Trạng thái") == "Online" else ("off" if r.get("_ever") else ""))
@@ -842,6 +669,10 @@ def run_gui():
     p_stop["command"] = ping_stop
     p_save["command"] = ping_save
     p_sort["command"] = pt.reset_sort
+
+    # ===================== TAB 3–5: HÌNH ẢNH & FOCUS, XEM & ĐIỀU KHIỂN, LIVE VIEW =====================
+    app = qc_tabs.App(root, nb, cfg, SortTable, globe, selftest=bool(selftest_dir))
+    app.build_tabs()
     try:
         nb.select(int(cfg.get("tab", 0)))
     except Exception:
@@ -861,6 +692,7 @@ def run_gui():
 
     def on_close():
         persist()
+        app.close()
         root.destroy()
 
     root.protocol("WM_DELETE_WINDOW", on_close)
@@ -932,7 +764,9 @@ def run_gui():
                 elif kind == "cam_done":
                     cam.set_rows(a)
                     ok = sum(1 for r in a if r.get("Serial"))
-                    v_status.set(f"Xong: {len(a)} thiết bị trả lời, {ok} camera lấy được serial.")
+                    n_new = app.import_scan(a)
+                    v_status.set(f"Xong: {len(a)} thiết bị trả lời, {ok} camera lấy được serial."
+                                 + (f" Đang đưa {n_new} camera vào danh sách dùng chung…" if n_new else ""))
                     b_scan["state"], b_stop["state"] = "normal", "disabled"
                     b_save["state"] = "normal" if a else "disabled"
                 elif kind == "ping_prog":
@@ -998,9 +832,13 @@ def run_gui():
         root.after(200, poll)
 
     root.after(200, poll)
-    if APP_VERSION != "dev":
+    if selftest_dir:
+        import qc_selftest
+        root.after(1200, lambda: qc_selftest.run(app, selftest_dir))
+    elif APP_VERSION != "dev":
         root.after(1500, lambda: check_async(False))   # tự kiểm tra bản mới khi mở
     root.mainloop()
+    return getattr(app, "selftest_code", 0)
 
 
 # ---------------------------------------------------------------- dòng lệnh
@@ -1027,7 +865,11 @@ def main():
     ap.add_argument("--names", action="store_true", help="Tra tên máy khi ping")
     ap.add_argument("--out", help="File Excel kết quả (.xlsx)")
     ap.add_argument("--version", action="store_true")
+    ap.add_argument("--selftest", metavar="THU_MUC", help="Tự kiểm tra giao diện với camera giả, chụp ảnh vào thư mục")
     a = ap.parse_args()
+    if a.selftest:
+        import qc_selftest
+        sys.exit(qc_selftest.main(a.selftest, run_gui))
     if a.version:
         print(APP_VERSION)
         return

@@ -1,0 +1,235 @@
+# -*- coding: utf-8 -*-
+"""`QuetCamera.py --selftest <thư_mục>`: mở app với camera giả, chạy lần lượt các bước giao diện,
+chụp cửa sổ sau mỗi bước (NN_ten_buoc.png), ghi selftest.json rồi tự thoát (mã 0 = đạt).
+Thiết lập dùng thư mục tạm (QUETCAMERA_HOME) nên không đụng vào thiết lập thật."""
+import json
+import os
+import shutil
+import tempfile
+import time
+import traceback
+
+MOCKS = []
+
+
+def main(out_dir, run_gui):
+    out_dir = os.path.abspath(out_dir)
+    os.makedirs(out_dir, exist_ok=True)
+    home = tempfile.mkdtemp(prefix="qc_selftest_")
+    os.environ["QUETCAMERA_HOME"] = home
+    from qc_mock import start_mock_set
+    from qc_store import CameraStore, save_settings
+    try:
+        cams = start_mock_set(os.path.join(home, "media"))
+    except Exception as e:
+        _write(out_dir, [{"buoc": "khởi tạo camera giả", "dat": False, "loi": repr(e)}])
+        return 2
+    MOCKS[:] = cams
+    store = CameraStore()
+    for c in cams:
+        store.upsert(c.info(), notify=False)
+    save_settings({"cameras": store.to_settings(), "geometry": "1366x820+10+10", "cam_range": "127.0.0.21-25",
+                   "cam_creds": "", "tab": 0})
+    try:
+        code = run_gui(out_dir)
+    finally:
+        for c in cams:
+            try:
+                c.stop()
+            except Exception:
+                pass
+        shutil.rmtree(home, ignore_errors=True)
+    return code
+
+
+def _write(out_dir, results):
+    ok = all(r["dat"] for r in results) and bool(results)
+    with open(os.path.join(out_dir, "selftest.json"), "w", encoding="utf-8") as f:
+        json.dump({"dat": ok, "buoc": results}, f, ensure_ascii=False, indent=1)
+    return ok
+
+
+def run(app, out_dir):
+    Runner(app, out_dir, MOCKS).start()
+
+
+class Check(Exception):
+    pass
+
+
+def expect(cond, msg):
+    if not cond:
+        raise Check(msg)
+
+
+class Runner:
+    def __init__(self, app, out_dir, mocks):
+        self.app, self.out, self.mocks = app, out_dir, mocks
+        self.root = app.root
+        self.results = []
+        self.n = 0
+        self.steps = [(name[8:], getattr(self, name)) for name in sorted(dir(self)) if name.startswith("step_")]
+        self.extra_windows = []
+
+    # --- lịch chạy: mỗi bước là generator, yield số giây cần chờ ---
+    def start(self):
+        self.root.lift()
+        self.root.attributes("-topmost", True)
+        self.root.after(500, lambda: self.root.attributes("-topmost", False))
+        self._next()
+
+    def _next(self):
+        if not self.steps:
+            return self._finish()
+        name, fn = self.steps.pop(0)
+        self.n += 1
+        self.cur = {"buoc": name, "dat": False, "loi": ""}
+        self.t0 = time.time()
+        try:
+            self.gen = fn()
+        except Exception as e:
+            return self._fail(e)
+        self._resume()
+
+    def _resume(self):
+        try:
+            wait = next(self.gen)
+        except StopIteration:
+            self.cur["dat"] = True
+            self.cur["giay"] = round(time.time() - self.t0, 1)
+            return self._shot()
+        except Exception as e:
+            return self._fail(e)
+        self.root.after(int(float(wait or 0) * 1000), self._resume)
+
+    def _fail(self, e):
+        self.cur["dat"] = False
+        self.cur["loi"] = str(e) if isinstance(e, Check) else "".join(traceback.format_exception_only(type(e), e)).strip()
+        if not isinstance(e, Check):
+            self.cur["chi_tiet"] = traceback.format_exc()[-1500:]
+        self._shot()
+
+    def _shot(self):
+        self.root.update_idletasks()
+        self.root.update()
+        win = getattr(self, "shot_window", None) or self.root
+        self.shot_window = None
+        fname = f"{self.n:02d}_{self.cur['buoc']}.png"
+        try:
+            from PIL import ImageGrab
+            x, y = win.winfo_rootx(), win.winfo_rooty()
+            w, h = win.winfo_width(), win.winfo_height()
+            img = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
+            img.save(os.path.join(self.out, fname))
+            ext = img.getextrema()
+            self.cur["anh"] = fname
+            self.cur["anh_trong"] = all(lo == hi for lo, hi in ext) if isinstance(ext[0], tuple) else ext[0] == ext[1]
+        except Exception as e:
+            self.cur["anh_loi"] = repr(e)
+        self.results.append(self.cur)
+        self.root.after(200, self._next)
+
+    def _finish(self):
+        ok = _write(self.out, self.results)
+        self.app.selftest_code = 0 if ok else 1
+        for w in self.extra_windows:
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        try:
+            self.app.close()
+        except Exception:
+            pass
+        self.root.destroy()
+
+    # --- tiện ích chờ ---
+    def wait_until(self, cond, timeout=15.0, step=0.2, msg="hết thời gian chờ"):
+        t0 = time.time()
+        while not cond():
+            if time.time() - t0 > timeout:
+                raise Check(msg)
+            yield step
+
+    def mock(self, kind=None, ptz=None, fisheye=False):
+        for m in self.mocks:
+            if fisheye and m.model == "FE-360":
+                return m
+            if not fisheye and m.model != "FE-360" and (kind is None or m.kind == kind) and (ptz is None or m.has_ptz == ptz):
+                return m
+        raise Check(f"không có camera giả {kind}")
+
+    def select_tab(self, frame):
+        self.app.nb.select(frame)
+        self.root.update()
+
+    # ================================================================ CÁC BƯỚC
+    def step_01_tab_quet(self):
+        self.app.nb.select(0)
+        yield 0.5
+        expect(len(self.app.store) == len(self.mocks), f"danh sách camera có {len(self.app.store)}/{len(self.mocks)}")
+
+    def step_02_hinh_anh_chon_tat_ca(self):
+        t = self.app.tabs["imaging"]
+        self.select_tab(t.frame)
+        yield 0.3
+        expect(len(t.table.rows) == len(self.mocks), "bảng Hình ảnh thiếu camera")
+        t.table.set_all(True)
+        expect(len(t.checked_ips()) == len(self.mocks), "Chọn tất cả không chọn hết")
+        t.table.set_all(False)
+        expect(not t.checked_ips(), "Bỏ chọn tất cả không bỏ hết")
+        t.table.click_header("☑")                 # bấm tiêu đề cột ☑
+        expect(len(t.checked_ips()) == len(self.mocks), "bấm tiêu đề ☑ không chọn hết")
+        m = self.mock("motor")
+        t.table.select_ip(m.host)
+        yield from self.wait_until(lambda: t.loaded_ip == m.host and t.params["Brightness"].get_value() == 50,
+                                   msg="không đọc được thông số camera")
+        yield 1.2                                  # chờ ảnh chụp
+
+    def step_03_ap_dung_3_thong_so(self):
+        t = self.app.tabs["imaging"]
+        for m in self.mocks:
+            m.clear()
+        t.params["Brightness"].set_value(65)
+        t.params["Brightness"].apply.set(True)
+        t.params["Sharpness"].set_value(40)
+        t.params["Sharpness"].apply.set(True)
+        t.params["IrCutFilter"].set_value("ON")
+        t.params["IrCutFilter"].apply.set(True)
+        t.apply_checked()
+        yield from self.wait_until(lambda: getattr(t, "pending", 1) == 0, msg="Áp dụng chưa xong")
+        from qc_onvif import parse_imaging_settings
+        for m in self.mocks:
+            sets = [parse_imaging_settings(b) for b in m.bodies("SetImagingSettings")]
+            expect(len(sets) == 1, f"{m.host}: gửi {len(sets)} lệnh Set")
+            expect(set(sets[0]) <= {"Brightness", "Sharpness", "IrCutFilter"}, f"{m.host}: gửi thừa trường {sets[0]}")
+            expect(m.imaging["Brightness"] == 65, f"{m.host}: độ sáng chưa đổi")
+            res = t.results.get(m.host, "")
+            expect(res.startswith("OK"), f"{m.host}: kết quả '{res}'")
+        expect("IrCut" in t.results[self.mock("fixed", ptz=True).host], "camera không IrCut phải báo Không hỗ trợ IrCut")
+        yield 0.3
+
+    def step_04_khoi_phuc_va_excel(self):
+        t = self.app.tabs["imaging"]
+        t.restore()
+        yield from self.wait_until(lambda: getattr(t, "pending", 1) == 0, msg="Khôi phục chưa xong")
+        for m in self.mocks:
+            expect(m.imaging["Brightness"] == 50, f"{m.host}: Khôi phục không trả độ sáng về 50")
+        path = os.path.join(self.out, "thong_so_hinh_anh.xlsx")
+        if os.path.exists(path):
+            os.remove(path)
+        t.export(path)
+        yield from self.wait_until(lambda: os.path.exists(path), msg="không xuất được Excel")
+        yield 0.3
+
+    def step_05_auto_focus(self):
+        t = self.app.tabs["imaging"]
+        t.table.set_all(True)
+        t.autofocus_checked()
+        yield from self.wait_until(lambda: getattr(t, "pending", 1) == 0, msg="Auto Focus chưa xong")
+        r = t.results
+        expect("ONVIF" in r[self.mock("motor").host], "motor: " + r[self.mock("motor").host])
+        expect("CGI" in r[self.mock("dahua").host], "dahua: " + r[self.mock("dahua").host])
+        expect("CGI" in r[self.mock("vivotek").host], "vivotek: " + r[self.mock("vivotek").host])
+        expect(r[self.mock("fixed", ptz=True).host].startswith("Không hỗ trợ"), "fixed phải báo không hỗ trợ")
+        yield 0.3

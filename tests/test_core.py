@@ -53,3 +53,15 @@ def test_camera_store_roundtrip():
     st2 = S.CameraStore()
     st2.load(saved)
     assert st2.get("10.0.0.5")["password"] == "secret" and st2.get("10.0.0.5")["ptz"] is True
+
+
+def test_selection_select_all_visible_only():
+    from qc_ui import Selection
+    s = Selection()
+    s.toggle("10.0.0.1")
+    assert s.ips == {"10.0.0.1"}
+    assert s.toggle_all(["10.0.0.1", "10.0.0.2"]) is True and s.all_on(["10.0.0.1", "10.0.0.2"])
+    s.ips.add("10.0.0.9")                       # dòng đang bị ẩn (lọc) – không bị bỏ chọn
+    assert s.toggle_all(["10.0.0.1", "10.0.0.2"]) is False and s.ips == {"10.0.0.9"}
+    s.keep_only(["10.0.0.1"])
+    assert s.ips == set()
