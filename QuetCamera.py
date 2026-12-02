@@ -193,57 +193,12 @@ def hostname(ip):
 
 
 # ---------------------------------------------------------------- ONVIF
-NS_WSSE = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
-NS_WSU = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
-PW_DIGEST = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest"
-B64 = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary"
-
-
-def soap(body, user=None, password=None, time_offset=dt.timedelta(0)):
-    header = ""
-    if user:
-        nonce = os.urandom(16)
-        created = (dt.datetime.now(dt.timezone.utc) + time_offset).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        digest = base64.b64encode(hashlib.sha1(nonce + created.encode() + password.encode("utf-8")).digest()).decode()
-        header = (
-            f'<s:Header><Security s:mustUnderstand="1" xmlns="{NS_WSSE}"><UsernameToken>'
-            f"<Username>{escape(user)}</Username>"
-            f'<Password Type="{PW_DIGEST}">{digest}</Password>'
-            f'<Nonce EncodingType="{B64}">{base64.b64encode(nonce).decode()}</Nonce>'
-            f'<Created xmlns="{NS_WSU}">{created}</Created>'
-            f"</UsernameToken></Security></s:Header>"
-        )
-    return ('<?xml version="1.0" encoding="utf-8"?>'
-            '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">'
-            f"{header}<s:Body>{body}</s:Body></s:Envelope>").encode("utf-8")
-
-
-def tag(xml, name):
-    m = re.search(r"<(?:\w+:)?%s\b[^>]*>(.*?)</(?:\w+:)?%s>" % (name, name), xml, re.S)
-    return m.group(1).strip() if m else ""
-
-
-class AuthError(Exception):
-    pass
+from qc_onvif import soap, tag, AuthError, post as _onvif_post  # noqa: E402
 
 
 def onvif_call(ip, port, body, user, password, timeout=4, time_offset=dt.timedelta(0)):
-    """Gửi lệnh ONVIF; dùng WS-Security, và HTTP Digest/Basic nếu camera yêu cầu."""
-    url = f"http://{ip}:{port}/onvif/device_service"
-    mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
-    mgr.add_password(None, url, user or "", password or "")
-    opener = urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(mgr),
-                                         urllib.request.HTTPBasicAuthHandler(mgr))
-    req = urllib.request.Request(url, data=soap(body, user, password, time_offset), method="POST",
-                                 headers={"Content-Type": "application/soap+xml; charset=utf-8"})
-    try:
-        with opener.open(req, timeout=timeout) as r:
-            return r.read().decode("utf-8", errors="ignore")
-    except urllib.error.HTTPError as e:
-        txt = e.read().decode("utf-8", errors="ignore") if e.fp else ""
-        if e.code in (401, 403) or re.search(r"NotAuthorized|Unauthorized|FailedAuthentication", txt, re.I):
-            raise AuthError(txt)
-        raise
+    """Gửi lệnh ONVIF tới device_service; dùng WS-Security, và HTTP Digest/Basic nếu camera yêu cầu."""
+    return _onvif_post(f"http://{ip}:{port}/onvif/device_service", body, user, password, timeout, time_offset)
 
 
 def camera_time_offset(ip, port, timeout=4):
@@ -300,6 +255,8 @@ def scan_one(ip, ports, creds, timeout):
             row.update({k: v for k, v in info.items() if v})
             row["Cổng ONVIF"] = p
             row["Tài khoản"] = cred_label(creds, i)
+            row["_cred"] = (user, pw)
+            row["_web_port"] = web_port
             row["Trạng thái"] = "OK" if info.get("Serial") else "OK (camera không trả serial)"
             return row
         if auth_failed:
@@ -400,69 +357,8 @@ def ping_sweep(ips, timeout_ms=1000, resolve_names=False, workers=64, on_progres
 
 
 # ---------------------------------------------------------------- lưu thiết lập cho lần mở sau
-def settings_path():
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    d = os.path.join(base, "QuetCamera")
-    os.makedirs(d, exist_ok=True)
-    return os.path.join(d, "settings.json")
-
-
-def load_settings():
-    try:
-        with open(settings_path(), encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
-
-
-def save_settings(data):
-    try:
-        with open(settings_path(), "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
-    except Exception:
-        pass
-
-
-if IS_WIN:
-    import ctypes
-
-    class _Blob(ctypes.Structure):
-        _fields_ = [("cbData", ctypes.c_uint32), ("pbData", ctypes.POINTER(ctypes.c_char))]
-
-    def _dpapi(data, encrypt):
-        buf = ctypes.create_string_buffer(data, len(data))
-        inp = _Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
-        out = _Blob()
-        fn = ctypes.windll.crypt32.CryptProtectData if encrypt else ctypes.windll.crypt32.CryptUnprotectData
-        if not fn(ctypes.byref(inp), None, None, None, None, 0x01, ctypes.byref(out)):
-            raise OSError("DPAPI lỗi")
-        try:
-            return ctypes.string_at(out.pbData, out.cbData)
-        finally:
-            ctypes.windll.kernel32.LocalFree(ctypes.cast(out.pbData, ctypes.c_void_p))
-
-
-def protect(text):
-    """Mã hoá mật khẩu theo tài khoản Windows (DPAPI) trước khi lưu ra file."""
-    if IS_WIN:
-        try:
-            return "dpapi:" + base64.b64encode(_dpapi(text.encode("utf-8"), True)).decode()
-        except Exception:
-            pass
-    return "b64:" + base64.b64encode(text.encode("utf-8")).decode()
-
-
-def unprotect(s):
-    try:
-        kind, _, data = (s or "").partition(":")
-        raw = base64.b64decode(data)
-        if kind == "dpapi":
-            return _dpapi(raw, False).decode("utf-8")
-        if kind == "b64":
-            return raw.decode("utf-8")
-    except Exception:
-        pass
-    return ""
+from qc_store import (settings_path, load_settings, save_settings, protect, unprotect,  # noqa: E402,F401
+                      app_dir, backup_dir, CameraStore)
 
 
 # ---------------------------------------------------------------- tự cập nhật

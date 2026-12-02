@@ -1,0 +1,16 @@
+.venv/
+build/
+dist/
+*.spec
+test-report/
+tests/devices.local.json
+__pycache__/
+*.xlsx
+*.xlsm
+*.xls
+*.xlsb
+~$*
+.env*
+*.pem
+*.key
+selftest_out/
