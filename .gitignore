@@ -16,3 +16,4 @@ __pycache__/
 selftest_out/
 exe_screens/
 selftest_py/
+!QuetCamera.spec

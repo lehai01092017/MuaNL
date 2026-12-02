@@ -13,7 +13,7 @@
 - Đọc luồng bằng **PyAV** (mở nhiều camera song song; OpenCV chỉ dự phòng vì khoá mở tuần tự: 7 camera ~17 s -> ~1,2 s).
 - Thử camera thật (L4): HTTPS tự ký khi gọi CGI, tốc độ Focus theo dải MoveOptions của camera (vd −100..100),
   Auto Focus khi camera đang AUTO (MANUAL -> AUTO), RTSP mặc định của hãng khi camera không trả profile.
-- Exe ~101 MB (OpenCV + PyAV).
+- Exe ~85 MB (OpenCV + PyAV; bỏ FFmpeg đi kèm OpenCV qua QuetCamera.spec để dưới giới hạn 100 MB/file của GitHub).
 
 ## v1 (1.1 – 1.7)
 - Quét ONVIF (IP, MAC, hãng, model, firmware, serial), nhiều tài khoản, ping dải IP / ping liên tục, sắp xếp nhiều cột,

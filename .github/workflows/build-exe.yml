@@ -63,10 +63,10 @@ jobs:
       - name: Đóng gói exe
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name QuetCamera QuetCamera.py
+          pyinstaller --noconfirm QuetCamera.spec
           $mb = [math]::Round((Get-Item dist\QuetCamera.exe).Length / 1MB, 1)
           "QuetCamera.exe: $mb MB"
-          if ($mb -gt 150) { throw "exe quá 150 MB" }
+          if ($mb -gt 99) { throw "exe $mb MB: vượt giới hạn 100 MB/file của GitHub" }
 
       - name: Thử exe
         shell: pwsh
