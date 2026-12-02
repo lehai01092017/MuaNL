@@ -650,3 +650,608 @@ def grab_snapshot(info, w, h):
 def stream_url(info, which="sub"):
     uri = info.get("sub_uri" if which == "sub" else "main_uri") or info.get("main_uri") or info.get("sub_uri") or ""
     return O.rtsp_with_auth(uri, info.get("user", ""), info.get("password", ""))
+
+
+# ================================================================ TAB "XEM & ĐIỀU KHIỂN" (PTZ + MẮT CÁ)
+import qc_fisheye as F  # noqa: E402
+
+PTZ_PAD = [((-1, 1), "↖"), ((0, 1), "↑"), ((1, 1), "↗"),
+           ((-1, 0), "←"), ((0, 0), "⌂"), ((1, 0), "→"),
+           ((-1, -1), "↙"), ((0, -1), "↓"), ((1, -1), "↘")]
+KEY_DIR = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, 1), "Down": (0, -1)}
+
+
+def camera_list(parent, app, on_select, height=None):
+    """Danh sách camera gọn (IP, Model, PTZ) dùng cho tab Xem và Live view."""
+    tv = ttk.Treeview(parent, columns=("model", "ptz"), show="tree headings", selectmode="browse",
+                      **({"height": height} if height else {}))
+    tv.heading("#0", text="IP")
+    tv.heading("model", text="Model")
+    tv.heading("ptz", text="PTZ")
+    tv.column("#0", width=115, stretch=False)
+    tv.column("model", width=110)
+    tv.column("ptz", width=40, stretch=False, anchor="center")
+    sb = ttk.Scrollbar(parent, orient="vertical", command=tv.yview)
+    tv.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    tv.pack(side="left", fill="both", expand=True)
+
+    def refresh():
+        sel = tv.selection()
+        tv.delete(*tv.get_children())
+        for c in app.store.all():
+            fe = (app.fisheye.get(c["ip"]) or {}).get("enabled")
+            tv.insert("", "end", iid=c["ip"], text=c["ip"],
+                      values=(c.get("model", "") + ("  (mắt cá)" if fe else ""), "có" if c.get("ptz") else ""))
+        for s in sel:
+            if tv.exists(s):
+                tv.selection_set(s)
+    tv.bind("<<TreeviewSelect>>", lambda e: on_select(tv.selection()[0]) if tv.selection() else None)
+    app.store.subscribe(refresh)
+    refresh()
+    tv.refresh = refresh
+    return tv
+
+
+class ViewTab:
+    def __init__(self, app):
+        from qc_liveview import make_live_grid
+        self.app = app
+        self.ip = None
+        self.moving = None
+        self._key_stop = None
+        self.frame = ttk.Frame(app.nb, padding=8)
+        app.nb.add(self.frame, text="  Xem & điều khiển  ")
+        pw = ttk.PanedWindow(self.frame, orient="horizontal")
+        pw.pack(fill="both", expand=True)
+        left = ttk.Frame(pw)
+        pw.add(left, weight=0)
+        ttk.Label(left, text="Chọn camera:").pack(anchor="w")
+        lf = ttk.Frame(left)
+        lf.pack(fill="both", expand=True)
+        self.list = camera_list(lf, app, self.show)
+        ttk.Button(left, text="＋ Thêm camera tay", command=lambda: app.add_manual()).pack(fill="x", pady=(4, 0))
+
+        mid = ttk.Frame(pw)
+        pw.add(mid, weight=1)
+        self.v_title = tk.StringVar(value="Chọn camera ở danh sách bên trái")
+        ttk.Label(mid, textvariable=self.v_title, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        self.grid = make_live_grid(tk)(mid, app, grid=1, single=True)
+        self.v_hint = tk.StringVar(value="Bấm vào hình rồi dùng phím mũi tên để quay PTZ.")
+        ttk.Label(mid, textvariable=self.v_hint, foreground="#555").pack(anchor="w")
+        for k in KEY_DIR:
+            self.grid.label.bind(f"<KeyPress-{k}>", lambda e, k=k: self._key_press(k))
+            self.grid.label.bind(f"<KeyRelease-{k}>", lambda e, k=k: self._key_release(k))
+
+        right = ttk.Frame(pw, padding=(8, 0, 0, 0))
+        pw.add(right, weight=0)
+        # --- PTZ ---
+        self.ptz_box = ttk.LabelFrame(right, text="PTZ – giữ nút = di chuyển, nhả = dừng", padding=6)
+        self.ptz_box.pack(fill="x")
+        pad = ttk.Frame(self.ptz_box)
+        pad.pack()
+        for i, ((dx, dy), sym) in enumerate(PTZ_PAD):
+            b = ttk.Button(pad, text=sym, width=4)
+            b.grid(row=i // 3, column=i % 3, padx=1, pady=1, ipady=4)
+            if (dx, dy) == (0, 0):
+                b.configure(command=self.home)
+            else:
+                b.bind("<ButtonPress-1>", lambda e, d=(dx, dy): self.ptz_press(*d))
+                b.bind("<ButtonRelease-1>", lambda e: self.ptz_release())
+        zf = ttk.Frame(self.ptz_box)
+        zf.pack(pady=(6, 0))
+        for col, (txt, fn) in enumerate((("Zoom −", lambda: self.ptz_press(0, 0, -1)), ("Zoom +", lambda: self.ptz_press(0, 0, 1)))):
+            b = ttk.Button(zf, text=txt, width=8)
+            b.grid(row=0, column=col, padx=2)
+            b.bind("<ButtonPress-1>", lambda e, f=fn: f())
+            b.bind("<ButtonRelease-1>", lambda e: self.ptz_release())
+        sf = ttk.Frame(self.ptz_box)
+        sf.pack(fill="x", pady=(6, 0))
+        ttk.Label(sf, text="Tốc độ").pack(side="left")
+        self.v_speed = tk.DoubleVar(value=0.5)
+        ttk.Scale(sf, from_=0.1, to=1.0, variable=self.v_speed).pack(side="left", fill="x", expand=True, padx=4)
+        pf = ttk.Frame(self.ptz_box)
+        pf.pack(fill="x", pady=(6, 0))
+        ttk.Label(pf, text="Preset:").grid(row=0, column=0, sticky="w")
+        self.presets = tk.Listbox(pf, height=5, exportselection=False)
+        self.presets.grid(row=1, column=0, columnspan=3, sticky="ew")
+        self.presets.bind("<Double-1>", lambda e: self.goto_preset())
+        ttk.Button(pf, text="Gọi", command=self.goto_preset, width=6).grid(row=2, column=0, sticky="w", pady=2)
+        ttk.Button(pf, text="⟳", command=self.load_presets, width=3).grid(row=2, column=2, sticky="e")
+        self.v_preset_name = tk.StringVar()
+        ttk.Entry(pf, textvariable=self.v_preset_name, width=14).grid(row=3, column=0, columnspan=2, sticky="ew")
+        ttk.Button(pf, text="Lưu", command=self.save_preset, width=6).grid(row=3, column=2, sticky="e")
+        pf.columnconfigure(0, weight=1)
+        self.preset_list = []
+        self.no_ptz = ttk.Label(right, text="Camera này không có PTZ.", foreground="#777")
+        # --- focus ---
+        ff = ttk.LabelFrame(right, text="Focus", padding=6)
+        ff.pack(fill="x", pady=(6, 0))
+        self.focus_box = ff
+        ttk.Button(ff, text="◎ Auto Focus", command=self.autofocus).grid(row=0, column=0, padx=2)
+        for col, (txt, d) in enumerate((("Focus −", -1), ("Focus +", 1)), start=1):
+            b = ttk.Button(ff, text=txt, width=8)
+            b.grid(row=0, column=col, padx=2)
+            b.bind("<ButtonPress-1>", lambda e, d=d: self.focus_press(d))
+            b.bind("<ButtonRelease-1>", lambda e: self.ptz_release())
+        # --- mắt cá ---
+        fe = ttk.LabelFrame(right, text="Mắt cá (dewarp)", padding=6)
+        fe.pack(fill="x", pady=(6, 0))
+        self.v_fe = tk.BooleanVar(value=False)
+        ttk.Checkbutton(fe, text="Camera mắt cá", variable=self.v_fe, command=self.fe_changed).grid(
+            row=0, column=0, columnspan=4, sticky="w")
+        ttk.Label(fe, text="Kiểu lắp").grid(row=1, column=0, sticky="w")
+        self.v_mount = tk.StringVar(value=F.MOUNTS["ceiling"])
+        cb = ttk.Combobox(fe, textvariable=self.v_mount, values=list(F.MOUNTS.values()), width=8, state="readonly")
+        cb.grid(row=1, column=1, columnspan=3, sticky="w", pady=2)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.fe_changed(mount_changed=True))
+        ttk.Label(fe, text="Chế độ").grid(row=2, column=0, sticky="w")
+        self.v_mode = tk.StringVar(value=F.MODE_LABEL["1P"])
+        cb = ttk.Combobox(fe, textvariable=self.v_mode, values=[F.MODE_LABEL[m] for m in F.MODES], width=18,
+                          state="readonly")
+        cb.grid(row=2, column=1, columnspan=3, sticky="w", pady=2)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.fe_changed())
+        ttk.Label(fe, text="Tâm X / Y / Bán kính (px)").grid(row=3, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        self.v_cx, self.v_cy, self.v_r = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        for col, v in enumerate((self.v_cx, self.v_cy, self.v_r)):
+            e = ttk.Entry(fe, textvariable=v, width=6)
+            e.grid(row=4, column=col, padx=1, sticky="w")
+            e.bind("<Return>", lambda ev: self.circle_manual())
+        ttk.Button(fe, text="Tự dò", command=self.detect, width=6).grid(row=4, column=3, padx=2)
+        ttk.Label(fe, text="Kéo chuột trên vùng R = đổi hướng nhìn,\ncuộn chuột = zoom ảo.", foreground="#777",
+                  justify="left").grid(row=5, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        self.v_status = tk.StringVar()
+        ttk.Label(right, textvariable=self.v_status, foreground="#1F4E78", wraplength=250, justify="left").pack(
+            fill="x", pady=(6, 0))
+        init_sash(pw, 0.19)
+
+    # --- chọn camera ---
+    def show(self, ip):
+        self.ip = ip
+        info = self.app.store.get(ip) or {}
+        self.v_title.set(f"{ip}  ·  {info.get('maker', '')} {info.get('model', '')}  ·  luồng chính {info.get('main_res', '')}")
+        self.grid.assign(0, ip, "main")
+        if info.get("ptz"):
+            self.no_ptz.pack_forget()
+            self.ptz_box.pack(fill="x", before=self.focus_box)
+            self.load_presets()
+        else:
+            self.ptz_box.pack_forget()
+            self.no_ptz.pack(anchor="w", before=self.focus_box)
+        cfg = self.app.fisheye.get(ip)
+        self.v_fe.set(bool(cfg and cfg.get("enabled")))
+        if cfg:
+            self.v_mount.set(F.MOUNTS.get(cfg.get("mount"), F.MOUNTS["ceiling"]))
+            self.v_mode.set(F.MODE_LABEL.get(cfg.get("mode"), F.MODE_LABEL["1P"]))
+        self.update_circle_fields()
+
+    def _cam(self):
+        if not self.ip:
+            return None, {}
+        info = self.app.store.get(self.ip) or {}
+        return O.Camera.from_info(info), info
+
+    def _err(self, what):
+        return lambda e: self.v_status.set(f"{what}: {e}")
+
+    # --- PTZ ---
+    def ptz_press(self, dx, dy, dz=0):
+        cam, info = self._cam()
+        if not cam or not info.get("ptz"):
+            return
+        s = float(self.v_speed.get())
+        self.moving = ("ptz", cam, info)
+        self.app.worker.submit(cam.ptz_continuous, info.get("main_token"), dx * s, dy * s, dz * s, serial=True,
+                               error=self._err("PTZ"))
+
+    def focus_press(self, d):
+        cam, info = self._cam()
+        if not cam:
+            return
+        self.moving = ("focus", cam, info)
+        self.app.worker.submit(cam.focus_move, info.get("vs_token") or "", "Continuous", 0.5 * d, serial=True,
+                               error=self._err("Focus"))
+
+    def ptz_release(self):
+        m, self.moving = self.moving, None
+        if not m:
+            return
+        kind, cam, info = m
+        if kind == "ptz":
+            self.app.worker.submit(cam.ptz_stop, info.get("main_token"), serial=True, error=self._err("PTZ Stop"))
+        else:
+            self.app.worker.submit(cam.focus_stop, info.get("vs_token") or "", serial=True, error=lambda e: None)
+
+    def home(self):
+        cam, info = self._cam()
+        if cam and info.get("ptz"):
+            self.app.worker.submit(cam.ptz_home, info.get("main_token"), serial=True, error=self._err("Home"))
+
+    def _key_press(self, k):
+        if self._key_stop:
+            self.grid.label.after_cancel(self._key_stop)    # phím giữ lặp lại: không gửi lệnh mới
+            self._key_stop = None
+            return
+        if self.moving is None:
+            self.ptz_press(*KEY_DIR[k])
+
+    def _key_release(self, k):
+        self._key_stop = self.grid.label.after(80, self._key_done)
+
+    def _key_done(self):
+        self._key_stop = None
+        self.ptz_release()
+
+    def load_presets(self):
+        cam, info = self._cam()
+        if not cam or not info.get("ptz"):
+            return
+        ip = self.ip
+
+        def done(lst):
+            if ip != self.ip:
+                return
+            self.preset_list = lst
+            self.presets.delete(0, "end")
+            for p in lst:
+                self.presets.insert("end", f"{p['token']}: {p['name']}")
+        self.app.worker.submit(cam.ptz_presets, info.get("main_token"), done=done, error=self._err("Preset"))
+
+    def goto_preset(self):
+        cam, info = self._cam()
+        sel = self.presets.curselection()
+        if cam and sel:
+            p = self.preset_list[sel[0]]
+            self.app.worker.submit(cam.ptz_goto_preset, info.get("main_token"), p["token"], serial=True,
+                                   done=lambda r: self.v_status.set(f"Đã gọi preset {p['name']}"),
+                                   error=self._err("Gọi preset"))
+
+    def save_preset(self):
+        cam, info = self._cam()
+        name = self.v_preset_name.get().strip()
+        if not cam or not name:
+            self.v_status.set("Nhập tên preset trước khi Lưu.")
+            return
+        # luôn tạo preset MỚI (không ghi đè preset có sẵn)
+        self.app.worker.submit(cam.ptz_set_preset, info.get("main_token"), name, serial=True,
+                               done=lambda t: (self.v_status.set(f"Đã lưu preset '{name}' (số {t})"), self.load_presets()),
+                               error=self._err("Lưu preset"))
+
+    def autofocus(self):
+        cam, info = self._cam()
+        if not cam:
+            return
+        self.v_status.set("Đang Auto Focus…")
+        self.app.worker.submit(O.auto_focus, cam, info.get("vs_token"), backup_dir(),
+                               done=lambda r: self.v_status.set(("Auto Focus OK: " if r[0] else "") + r[1]),
+                               error=self._err("Auto Focus"))
+
+    # --- mắt cá ---
+    def _mount_key(self):
+        return next((k for k, v in F.MOUNTS.items() if v == self.v_mount.get()), "ceiling")
+
+    def _mode_key(self):
+        return next((k for k, v in F.MODE_LABEL.items() if v == self.v_mode.get()), "1P")
+
+    def fe_changed(self, mount_changed=False):
+        if not self.ip:
+            return
+        cfg = self.app.fisheye.get(self.ip)
+        if cfg is None or mount_changed:
+            old = cfg or {}
+            cfg = F.default_config(self._mount_key(), self._mode_key())
+            for k in ("cx", "cy", "r"):
+                cfg[k] = old.get(k)
+            self.app.fisheye[self.ip] = cfg
+        cfg["enabled"] = self.v_fe.get()
+        cfg["mode"] = self._mode_key()
+        self.app.save_fisheye()
+        self.list.refresh()
+        self.update_circle_fields()
+
+    def _src_size(self):
+        r = next(iter(self.grid.readers.values()), None)
+        f = r.latest()[0] if r else None
+        return (f.shape[1], f.shape[0], f) if f is not None else (None, None, None)
+
+    def update_circle_fields(self):
+        cfg = self.app.fisheye.get(self.ip) if self.ip else None
+        w, h, _ = self._src_size()
+        if cfg and w and cfg.get("cx") is not None:
+            cx, cy, r = F.circle_px(cfg, w, h)
+            self.v_cx.set(str(int(cx)))
+            self.v_cy.set(str(int(cy)))
+            self.v_r.set(str(int(r)))
+        else:
+            for v in (self.v_cx, self.v_cy, self.v_r):
+                v.set("")
+
+    def detect(self):
+        cfg = self.app.fisheye.get(self.ip) if self.ip else None
+        w, h, frame = self._src_size()
+        if not cfg or frame is None:
+            self.v_status.set("Bật 'Camera mắt cá' và chờ có hình rồi bấm Tự dò.")
+            return
+        F.set_circle(cfg, *F.detect_circle(frame), w, h)
+        self.app.save_fisheye()
+        self.update_circle_fields()
+
+    def circle_manual(self):
+        cfg = self.app.fisheye.get(self.ip) if self.ip else None
+        w, h, _ = self._src_size()
+        try:
+            F.set_circle(cfg, float(self.v_cx.get()), float(self.v_cy.get()), float(self.v_r.get()), w, h)
+            self.app.save_fisheye()
+        except (TypeError, ValueError):
+            self.v_status.set("Tâm/bán kính không hợp lệ.")
+
+    def close(self):
+        self.grid.close()
+
+
+# ================================================================ TAB "LIVE VIEW"
+class DetachedWindow:
+    """Cửa sổ Live view tách riêng: kéo sang màn hình khác, F11 = toàn màn hình trên màn hình đang đứng."""
+
+    def __init__(self, live, grid=4, cells=None, rect=None, fullscreen=False, number=1):
+        from qc_liveview import make_live_grid, GRIDS
+        self.live, self.app = live, live.app
+        self.top = tk.Toplevel(self.app.root)
+        self.top.title(f"Live view – cửa sổ {number}")
+        self.top.configure(bg="black")
+        if rect:
+            x, y, w, h = rect
+            self.top.geometry(f"{int(w)}x{int(h)}+{int(x)}+{int(y)}")
+        else:
+            self.top.geometry("960x600")
+        self.bar = ttk.Frame(self.top)
+        self.bar.pack(fill="x")
+        self.v_grid = tk.IntVar(value=grid)
+        for n in GRIDS:
+            ttk.Radiobutton(self.bar, text=str(n), value=n, variable=self.v_grid, style="Toolbutton",
+                            command=lambda: self.grid.set_grid(self.v_grid.get())).pack(side="left")
+        ttk.Button(self.bar, text="⛶ Toàn màn hình (F11)", command=self.toggle_full).pack(side="left", padx=8)
+        ttk.Label(self.bar, text="Kéo camera từ danh sách tab Live view vào ô. Esc = thoát toàn màn hình.",
+                  foreground="#555").pack(side="left")
+        self.grid = make_live_grid(tk)(self.top, self.app, grid=grid)
+        if cells:
+            self.grid.from_dict({"grid": grid, "cells": cells})
+        self.normal_rect = rect
+        self.full = False
+        self.top.bind("<F11>", lambda e: self.toggle_full())
+        self.top.bind("<Escape>", lambda e: self.toggle_full(False))
+        self.top.protocol("WM_DELETE_WINDOW", self.close)
+        if fullscreen:
+            self.top.after(300, lambda: self.toggle_full(True))
+
+    def rect(self):
+        self.top.update_idletasks()
+        return [self.top.winfo_x(), self.top.winfo_y(), self.top.winfo_width(), self.top.winfo_height()]
+
+    def toggle_full(self, on=None):
+        on = (not self.full) if on is None else on
+        if on == self.full:
+            return
+        if on:
+            self.normal_rect = self.rect()
+            self.bar.pack_forget()
+        self.full = on
+        self.top.attributes("-fullscreen", on)
+        if not on:
+            self.bar.pack(fill="x", before=self.grid.box)
+
+    def to_dict(self):
+        from qc_liveview import monitors, monitor_of
+        rect = self.normal_rect if (self.full and self.normal_rect) else self.rect()
+        d = self.grid.to_dict()
+        d.update(monitor=monitor_of(self.rect(), monitors()), rect=rect, fullscreen=self.full)
+        return d
+
+    def close(self):
+        self.grid.close()
+        if self in self.live.windows:
+            self.live.windows.remove(self)
+        self.top.destroy()
+
+
+class LiveTab:
+    def __init__(self, app):
+        from qc_liveview import make_live_grid, GRIDS
+        self.app = app
+        self.windows = []
+        self.frame = ttk.Frame(app.nb, padding=8)
+        app.nb.add(self.frame, text="  Live view  ")
+        bar = ttk.Frame(self.frame)
+        bar.pack(fill="x", pady=(0, 4))
+        ttk.Label(bar, text="Lưới:").pack(side="left")
+        self.v_grid = tk.IntVar(value=4)
+        for n in GRIDS:
+            ttk.Radiobutton(bar, text=f" {n} ", value=n, variable=self.v_grid, style="Toolbutton",
+                            command=lambda: self.grid.set_grid(self.v_grid.get())).pack(side="left")
+        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=8)
+        ttk.Label(bar, text="Bố cục:").pack(side="left")
+        self.v_layout = tk.StringVar(value=app.cfg.get("last_layout", ""))
+        self.cb_layout = ttk.Combobox(bar, textvariable=self.v_layout, width=18, state="readonly")
+        self.cb_layout.pack(side="left", padx=4)
+        self.cb_layout.bind("<<ComboboxSelected>>", lambda e: self.load_layout(self.v_layout.get()))
+        ttk.Button(bar, text="Lưu", command=self.save_layout, width=5).pack(side="left")
+        ttk.Button(bar, text="Lưu thành…", command=self.save_layout_as).pack(side="left", padx=2)
+        ttk.Button(bar, text="Xoá", command=self.delete_layout, width=5).pack(side="left")
+        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=8)
+        ttk.Button(bar, text="⧉ Tách cửa sổ", command=lambda: self.detach()).pack(side="left")
+        ttk.Button(bar, text="⛶ Toàn màn hình (F11)", command=self.fullscreen).pack(side="left", padx=4)
+        self.v_info = tk.StringVar()
+        ttk.Label(bar, textvariable=self.v_info, foreground="#555").pack(side="right")
+
+        pw = ttk.PanedWindow(self.frame, orient="horizontal")
+        pw.pack(fill="both", expand=True)
+        left = ttk.Frame(pw)
+        pw.add(left, weight=0)
+        ttk.Label(left, text="Kéo camera thả vào ô\n(nhấp đúp = đưa vào ô trống):", justify="left").pack(anchor="w")
+        lf = ttk.Frame(left)
+        lf.pack(fill="both", expand=True)
+        self.list = camera_list(lf, app, lambda ip: None)
+        self.list.bind("<ButtonPress-1>", self._drag_start, add="+")
+        self.list.bind("<B1-Motion>", self._drag_move, add="+")
+        self.list.bind("<ButtonRelease-1>", self._drag_end, add="+")
+        self.list.bind("<Double-1>", self._list_double, add="+")
+        ttk.Button(left, text="＋ Thêm camera tay", command=lambda: app.add_manual()).pack(fill="x", pady=(4, 0))
+        right = ttk.Frame(pw)
+        pw.add(right, weight=1)
+        self.grid = make_live_grid(tk)(right, app, grid=4, on_change=self._grid_changed)
+        ttk.Label(self.frame, text="Chuột phải ô: đổi camera, luồng chính/phụ, mắt cá, xoá. Nhấp đúp ô = phóng to, "
+                                   "nhấp đúp lại = trả lưới. Từ 9 ô trở lên tự dùng luồng phụ.",
+                  foreground="#555").pack(anchor="w", pady=(4, 0))
+        app.root.bind_all("<F11>", lambda e: self.fullscreen() if app.visible(self.frame) else None)
+        init_sash(pw, 0.2)
+        self._drag = None
+        self.refresh_layouts()
+        state = app.cfg.get("last_state")
+        if state:
+            app.root.after(400, lambda: self.apply_layout(state))
+        self._info_tick()
+
+    # --- kéo thả ---
+    def _drag_start(self, e):
+        item = self.list.identify_row(e.y)
+        self._drag = item or None
+
+    def _drag_move(self, e):
+        if self._drag:
+            self.list.configure(cursor="hand2")
+
+    def grid_at(self, x_root, y_root):
+        w = self.app.root.winfo_containing(x_root, y_root)
+        while w is not None:
+            g = getattr(w, "_live_grid", None)
+            if g is not None:
+                return g
+            w = getattr(w, "master", None)
+        return None
+
+    def _drag_end(self, e):
+        self.list.configure(cursor="")
+        ip, self._drag = self._drag, None
+        if not ip:
+            return
+        g = self.grid_at(e.x_root, e.y_root)
+        if g is None or g.single:
+            return
+        idx = g.index_at(e.x_root - g.label.winfo_rootx(), e.y_root - g.label.winfo_rooty())
+        if idx is not None:
+            g.assign(idx, ip)
+
+    def _list_double(self, e):
+        item = self.list.identify_row(e.y)
+        if item:
+            idx = self.grid.first_empty()
+            if idx is None:
+                n = next((g for g in (4, 8, 16, 32, 64) if g > self.grid.grid), 64)
+                self.set_grid(n)
+                idx = self.grid.first_empty()
+            self.grid.assign(idx, item)
+
+    # --- lưới ---
+    def set_grid(self, n):
+        self.v_grid.set(n)
+        self.grid.set_grid(n)
+
+    def _grid_changed(self):
+        self.v_grid.set(self.grid.grid)
+
+    def _info_tick(self):
+        try:
+            from qc_video import POOL
+            n = len(POOL.active())
+            self.v_info.set(f"{n} luồng đang giải mã" + (f", {len(self.windows)} cửa sổ tách" if self.windows else ""))
+        finally:
+            self.app.root.after(1000, self._info_tick)
+
+    # --- cửa sổ tách / nhiều màn hình ---
+    def detach(self, grid=None, cells=None, rect=None, fullscreen=False):
+        w = DetachedWindow(self, grid or self.grid.grid, cells, rect, fullscreen, number=len(self.windows) + 1)
+        self.windows.append(w)
+        return w
+
+    def fullscreen(self):
+        """Toàn màn hình trên màn hình đang đứng: mở cửa sổ tách cùng nội dung lưới hiện tại."""
+        r = [self.app.root.winfo_x(), self.app.root.winfo_y(), self.app.root.winfo_width(), self.app.root.winfo_height()]
+        d = self.grid.to_dict()
+        return self.detach(d["grid"], d["cells"], r, fullscreen=True)
+
+    # --- bố cục ---
+    def layouts(self):
+        from qc_store import load_settings
+        return load_settings().get("layouts") or {}
+
+    def refresh_layouts(self):
+        self.cb_layout.configure(values=sorted(self.layouts()))
+
+    def current_layout(self):
+        wins = [dict(self.grid.to_dict(), embedded=True)]
+        wins += [w.to_dict() for w in list(self.windows)]
+        return {"windows": wins}
+
+    def apply_layout(self, d):
+        from qc_liveview import normalize_layout, monitors, place_rect
+        d = normalize_layout(d)
+        for w in list(self.windows):
+            w.close()
+        mons = monitors()
+        moved = 0
+        for w in d["windows"]:
+            if w.get("embedded"):
+                self.grid.from_dict(w)
+                self.v_grid.set(self.grid.grid)
+            else:
+                rect, same = place_rect(w["rect"], w.get("monitor", ""), mons)
+                moved += 0 if same else 1
+                self.detach(w["grid"], w["cells"], rect, w.get("fullscreen", False))
+        if moved:
+            self.app.set_status(f"{moved} cửa sổ được đưa về màn hình chính (màn hình đã lưu không còn).")
+        return d
+
+    def _store_layout(self, name):
+        from qc_store import save_settings
+        lay = self.layouts()
+        lay[name] = self.current_layout()
+        save_settings({"layouts": lay, "last_layout": name})
+        self.refresh_layouts()
+        self.v_layout.set(name)
+
+    def save_layout(self, name=None):
+        name = name or self.v_layout.get()
+        if not name:
+            return self.save_layout_as()
+        self._store_layout(name)
+
+    def save_layout_as(self, name=None):
+        if name is None:
+            from tkinter import simpledialog
+            name = simpledialog.askstring("Lưu bố cục", "Tên bố cục:", parent=self.app.root)
+        if name and name.strip():
+            self._store_layout(name.strip())
+
+    def load_layout(self, name):
+        from qc_store import save_settings
+        d = self.layouts().get(name)
+        if d:
+            self.apply_layout(d)
+            save_settings({"last_layout": name})
+
+    def delete_layout(self):
+        from qc_store import save_settings
+        name = self.v_layout.get()
+        lay = self.layouts()
+        if name in lay and self.app.confirm("Xoá bố cục", f"Xoá bố cục '{name}'?"):
+            lay.pop(name)
+            save_settings({"layouts": lay, "last_layout": ""})
+            self.v_layout.set("")
+            self.refresh_layouts()
+
+    def close(self):
+        from qc_store import save_settings
+        save_settings({"last_state": self.current_layout()})
+        for w in list(self.windows):
+            w.close()
+        self.grid.close()

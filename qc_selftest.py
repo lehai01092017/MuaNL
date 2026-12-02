@@ -233,3 +233,114 @@ class Runner:
         expect("CGI" in r[self.mock("vivotek").host], "vivotek: " + r[self.mock("vivotek").host])
         expect(r[self.mock("fixed", ptz=True).host].startswith("Không hỗ trợ"), "fixed phải báo không hỗ trợ")
         yield 0.3
+
+    def step_06_xem_ptz(self):
+        t = self.app.tabs["view"]
+        self.select_tab(t.frame)
+        m = self.mock("fixed", ptz=True)
+        t.list.selection_set(m.host)
+        yield from self.wait_until(lambda: t.ip == m.host and t.preset_list, msg="không tải được preset PTZ")
+        m.clear()
+        t.ptz_press(1, 0)                 # giữ nút →
+        yield 0.4
+        t.ptz_release()                   # nhả nút
+        yield from self.wait_until(lambda: "Stop" in m.actions(), msg="nhả nút PTZ không gửi Stop")
+        acts = m.actions()
+        expect(acts.index("ContinuousMove") < acts.index("Stop"), f"thứ tự lệnh PTZ sai: {acts}")
+        t.presets.selection_set(1)
+        t.goto_preset()
+        yield from self.wait_until(lambda: "GotoPreset" in m.actions(), msg="không gọi được preset")
+        yield from self.wait_until(lambda: t.grid.frames_ok() == 1, msg="không có hình luồng chính")
+        expect(t.ptz_box.winfo_ismapped(), "khung PTZ phải hiện với camera PTZ")
+
+    def step_07_mat_ca_1P(self):
+        t = self.app.tabs["view"]
+        m = self.mock(fisheye=True)
+        t.list.selection_set(m.host)
+        yield from self.wait_until(lambda: t.ip == m.host, msg="không chọn được camera mắt cá")
+        expect(not t.ptz_box.winfo_ismapped(), "camera không PTZ phải ẩn khung PTZ")
+        t.v_fe.set(True)
+        t.v_mode.set(t.v_mode.get())
+        t.fe_changed()
+        import qc_fisheye as F
+        t.v_mode.set(F.MODE_LABEL["1P"])
+        t.fe_changed()
+        yield from self.wait_until(lambda: t.grid.frames_ok() == 1, msg="mắt cá không có hình")
+        yield 1.0
+        cfg = self.app.fisheye[m.host]
+        expect(cfg["enabled"] and cfg["mode"] == "1P", "cấu hình mắt cá chưa lưu")
+        expect(cfg.get("cx") is not None and abs(cfg["cx"] - 0.5) < 0.03 and abs(cfg["r"] - 0.46) < 0.03,
+               f"tự dò vòng tròn sai: {cfg.get('cx')}, {cfg.get('cy')}, {cfg.get('r')}")
+
+    def step_08_mat_ca_4R(self):
+        t = self.app.tabs["view"]
+        import qc_fisheye as F
+        t.v_mode.set(F.MODE_LABEL["4R"])
+        t.fe_changed()
+        yield 1.2
+        expect(self.app.fisheye[self.mock(fisheye=True).host]["mode"] == "4R", "không đổi được chế độ 4R")
+        expect(t.grid.frames_ok() == 1, "4R không có hình")
+
+    def _live(self, n):
+        t = self.app.tabs["live"]
+        self.select_tab(t.frame)
+        t.set_grid(n)
+        ips = [m.host for m in self.mocks]
+        for i in range(n):
+            t.grid.assign(i, ips[i % len(ips)])
+        yield from self.wait_until(lambda: t.grid.frames_ok() >= n, timeout=25,
+                                   msg=f"lưới {n}: chỉ {t.grid.frames_ok()}/{n} ô có hình")
+        cells = len(t.grid.layout())
+        expect(cells == n, f"lưới {n} có {cells} ô")
+        yield 0.6
+
+    def step_09_live_1(self):
+        yield from self._live(1)
+
+    def step_10_live_4(self):
+        yield from self._live(4)
+
+    def step_11_live_16(self):
+        t = self.app.tabs["live"]
+        yield from self._live(16)
+        expect(t.grid.stream_of(0) == "sub", "16 ô phải dùng luồng phụ")
+
+    def step_12_live_64(self):
+        yield from self._live(64)
+
+    def step_13_tach_cua_so(self):
+        t = self.app.tabs["live"]
+        t.set_grid(4)
+        w = t.detach(4, [{"ip": m.host} for m in self.mocks[:4]], [60, 60, 900, 560])
+        self.extra_windows.append(w.top)
+        yield from self.wait_until(lambda: w.grid.frames_ok() >= 4, timeout=20, msg="cửa sổ tách không có hình")
+        expect(len(t.windows) == 1, "chưa có cửa sổ tách")
+        self.shot_window = w.top
+        yield 0.5
+
+    def step_14_luu_nap_bo_cuc(self):
+        t = self.app.tabs["live"]
+        t.set_grid(8)
+        for i, m in enumerate(self.mocks):
+            t.grid.assign(i, m.host, stream="main" if i == 0 else None)
+        t.save_layout_as("Selftest")
+        expect("Selftest" in t.layouts(), "chưa lưu được bố cục")
+        saved = t.layouts()["Selftest"]
+        expect(len(saved["windows"]) == 2 and saved["windows"][1]["grid"] == 4, "bố cục thiếu cửa sổ tách")
+        t.set_grid(1)
+        t.grid.assign(0, None)
+        for w in list(t.windows):
+            w.close()
+        yield 0.3
+        t.load_layout("Selftest")
+        yield from self.wait_until(lambda: t.grid.frames_ok() >= len(self.mocks), timeout=20,
+                                   msg="nạp bố cục không có hình")
+        expect(t.grid.grid == 8 and t.grid.cells[0]["stream"] == "main", "nạp bố cục sai lưới/luồng")
+        expect(len(t.windows) == 1 and t.windows[0].grid.grid == 4, "nạp bố cục không mở lại cửa sổ tách")
+        for w in t.windows:
+            self.extra_windows.append(w.top)
+        from qc_liveview import place_rect
+        rect, same = place_rect([5000, 5000, 800, 600], "\\\\.\\DISPLAY_KHONG_CO", [
+            {"name": "\\\\.\\DISPLAY1", "rect": [0, 0, 1920, 1080], "work": [0, 0, 1920, 1040], "primary": True}])
+        expect(not same and rect[0] >= 0 and rect[1] >= 0, "màn hình không còn phải đưa về màn hình chính")
+        yield 0.5
