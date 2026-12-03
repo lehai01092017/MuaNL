@@ -367,31 +367,64 @@ def test_shift_digital_only_and_grid_ctrl_optical(ui):
 
 
 # ---------------------------------------------------------------- màn hình giả, lưu/khôi phục
-def test_fake_monitor_2_and_layout_restore(env, monkeypatch):
-    monkeypatch.setenv("QC_FAKE_MONITORS", "0,0,1920,1080;1920,0,1920,1080")
-    reset_layouts()
-    root, app, live = build_app()
-    try:
-        fill(live, env, ["plain1", "plain2"], 4)
+# Mở / đóng / mở lại app = tạo Tk nhiều lần: chạy mỗi lần trong một tiến trình con riêng (Tk tạo lại nhiều lần
+# trong cùng tiến trình hay lỗi "Can't find a usable init.tcl" trên máy CI).
+CHILD = r"""
+import json, os, sys, time
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, os.path.join(sys.argv[1], "tests"))
+import test_gui_live as T, qc_liveview as L
+phase, ips = sys.argv[2], json.loads(sys.argv[3])
+if phase == "save":
+    T.reset_layouts()
+root, app, live = T.build_app()
+out = {}
+try:
+    if phase == "save":
+        live.set_grid(4)
+        for i, ip in enumerate(ips[:2]):
+            live.grid.assign(i, ip)
         mon2 = L.ordered(L.monitors())[1]
         w = live.detach_current(mon2, full=True)
-        pump(root, 0.6)
-        assert w.rect() == mon2["rect"]                              # đúng vùng màn hình 2
+        T.pump(root, 0.6)
+        out["full_rect"], out["mon2"] = w.rect(), mon2
         w.set_full(False)
-        pump(root, 0.3)
-        w.grid.assign(3, env["plain3"].host)
+        T.pump(root, 0.3)
+        w.grid.assign(3, ips[2])
         live.save_layout_as("Hai màn")
-        saved = live.layouts()["Hai màn"]
-        assert saved["windows"][1]["monitor"] == mon2["name"] and saved["windows"][1]["rel"], (w.rect(), w.normal_rect, w.top.winfo_rootx(), w.top.winfo_rooty(), saved["windows"][1])
-    finally:
-        close_app(root, app)
-    root, app, live = build_app()                                    # mở lại app
-    try:
-        pump(root, 0.8)
-        assert live.layout_name == "Hai màn" and len(live.windows) == 1
+        out["saved"] = live.layouts()["Hai màn"]
+    else:
+        T.pump(root, 0.8)
+        out["name"], out["n"] = live.layout_name, len(live.windows)
         w = live.windows[0]
-        assert w.monitor()["name"] == mon2["name"]
-        assert w.grid.cells[3]["ip"] == env["plain3"].host and live.grid.cells[1]["ip"] == env["plain2"].host
-        assert "Hai màn" in w.top.title() and "Màn hình 2" in w.top.title()
-    finally:
-        close_app(root, app)
+        out["mon"], out["title"] = w.monitor()["name"], w.top.title()
+        out["cell3"], out["main1"] = w.grid.cells[3]["ip"], live.grid.cells[1]["ip"]
+finally:
+    T.close_app(root, app)
+print("RESULT=" + json.dumps(out, ensure_ascii=False))
+"""
+
+
+def run_child(phase, ips):
+    import json
+    import subprocess
+    import sys
+    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, QC_FAKE_MONITORS="0,0,1920,1080;1920,0,1920,1080", PYTHONIOENCODING="utf-8")
+    r = subprocess.run([sys.executable, "-c", CHILD, root_dir, phase, json.dumps(ips)], capture_output=True,
+                       text=True, encoding="utf-8", env=env, timeout=120)
+    line = next((ln for ln in r.stdout.splitlines() if ln.startswith("RESULT=")), None)
+    assert line, r.stdout[-2000:] + r.stderr[-2000:]
+    return json.loads(line[7:])
+
+
+def test_fake_monitor_2_and_layout_restore(env):
+    ips = [env["plain1"].host, env["plain2"].host, env["plain3"].host]
+    a = run_child("save", ips)
+    mon2 = a["mon2"]
+    assert a["full_rect"] == mon2["rect"]                             # toàn màn hình = đúng vùng màn hình 2
+    w = a["saved"]["windows"][1]
+    assert w["monitor"] == mon2["name"] and w["rel"] and w["grid"] == 4
+    b = run_child("open", ips)                                        # mở lại app: tự khôi phục bố cục
+    assert b["name"] == "Hai màn" and b["n"] == 1 and b["mon"] == mon2["name"]
+    assert b["cell3"] == ips[2] and b["main1"] == ips[1]
+    assert "Hai màn" in b["title"] and "Màn hình 2" in b["title"]
