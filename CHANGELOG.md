@@ -14,7 +14,7 @@
   trả ống kính về vị trí ban đầu khi thoát (AbsoluteMove, không có thì zoom ngược đúng thời gian, có cảnh báo).
   Thử thật 03/12: HED2PER3 (C1–C4) không có dịch vụ PTZ, CGI `devVideoInput.cgi?action=getCaps` trả 404 -> không zoom quang qua CGI;
   FD9383-HV (C5–C7) `getparam.cgi?capability_image_c0_remotefocus` = '0' (ống kính cố định) -> chỉ zoom số.
-  PTZ Avonic 192.168.30.16 không kết nối được từ máy thử -> zoom quang mới kiểm trên camera giả (PTZ chỉ-zoom, có/không báo vị trí).
+  Camera PTZ Avonic không kết nối được từ máy thử -> zoom quang mới kiểm trên camera giả (PTZ chỉ-zoom, có/không báo vị trí).
 - **Nhiều dải IP**: ô nhiều dòng, `# tên dải`, đếm sống + báo lỗi theo dòng, dải đã lưu có ô tick (dùng chung 2 tab,
   chuyển từ lịch sử cũ), cột "Dải" + lọc theo dải; "📊 Xuất Excel tổng hợp" 5 sheet (Tong_hop, Camera_ONVIF, Ping_IP,
   Theo_dai, Thong_tin) – không ghi mật khẩu; `write_xlsx_multi` không cần thư viện.

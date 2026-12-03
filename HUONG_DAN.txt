@@ -12,9 +12,9 @@ Tác giả: Hailm – hai.le@tnnsi.vn
    - NHẬP NHIỀU DẢI IP (dùng chung cho tab Quét và tab Ping):
        + Ô "Dải IP" nhiều dòng: MỖI DÒNG MỘT DẢI; một dòng vẫn ghi được nhiều dải cách nhau dấu phẩy.
        + Đặt TÊN DẢI bằng "# tên" ở cuối dòng. Dòng bắt đầu bằng # là ghi chú. Ví dụ:
-             192.168.10.11-18   # CCTV
-             192.168.30.0/24    # AV
-             192.168.50.1-60    # Staff
+             10.20.1.11-18   # CCTV
+             10.20.3.0/24    # AV
+             10.20.5.1-60    # Staff
        + Dưới ô hiện "N dải, M địa chỉ"; dải sai hiện chữ đỏ, chỉ rõ dòng nào (vd "Dòng 3: '192.168.1.300' không hợp lệ").
        + "Dải đã lưu" (bên phải ô): tick ô ☐ để quét/ping cùng các dải đó; "Chọn tất cả", "Bỏ chọn";
          "Lưu dải này" lưu các dòng đang gõ (kèm tên); "Xoá" xoá dải đang chọn. Hai tab dùng chung danh sách.

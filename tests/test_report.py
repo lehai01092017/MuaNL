@@ -14,18 +14,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def test_parse_range_lines_names_comments_dupes():
     text = """# danh sách thử
-192.168.10.11-14  # CCTV
-192.168.10.13-15, 10.0.0.0/30
+10.20.1.11-14  # CCTV
+10.20.1.13-15, 10.0.0.0/30
    # ghi chú thụt vào
-192.168.30.5 192.168.30.6   # AV
-192.168.10.20  # CCTV
+10.20.3.5 10.20.3.6   # AV
+10.20.1.20  # CCTV
 """
     g = R.parse_range_lines(text)
-    assert [n for n, _ in g] == ["CCTV", "192.168.10.13-15", "10.0.0.0/30", "AV"]
+    assert [n for n, _ in g] == ["CCTV", "10.20.1.13-15", "10.0.0.0/30", "AV"]
     d = dict(g)
-    assert d["CCTV"] == ["192.168.10.11", "192.168.10.12", "192.168.10.13", "192.168.10.14", "192.168.10.20"]
-    assert d["192.168.10.13-15"] == ["192.168.10.15"]          # IP trùng: lấy dải đầu tiên
-    assert d["10.0.0.0/30"] == ["10.0.0.1", "10.0.0.2"] and d["AV"] == ["192.168.30.5", "192.168.30.6"]
+    assert d["CCTV"] == ["10.20.1.11", "10.20.1.12", "10.20.1.13", "10.20.1.14", "10.20.1.20"]
+    assert d["10.20.1.13-15"] == ["10.20.1.15"]          # IP trùng: lấy dải đầu tiên
+    assert d["10.0.0.0/30"] == ["10.0.0.1", "10.0.0.2"] and d["AV"] == ["10.20.3.5", "10.20.3.6"]
     assert len(R.all_ips(g)) == len(set(R.all_ips(g))) == 10
 
 

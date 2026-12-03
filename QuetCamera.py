@@ -462,7 +462,7 @@ def run_gui(selftest_dir=None):
     qc_tabs.apply_scaling(root)
     globe = tk.PhotoImage(data=GLOBE_PNG)
     q = queue.Queue()
-    EXAMPLES = ("VD:  192.168.10.11-18  # CCTV   |   10.0.0.0/24   |   192.168.1.10-192.168.2.50   |   "
+    EXAMPLES = ("VD:  10.20.1.11-18  # CCTV   |   10.0.0.0/24   |   192.168.1.10-192.168.2.50   |   "
                 "192.168.1.25, 192.168.5.1-100  (một dòng nhiều dải cách nhau dấu phẩy; dòng bắt đầu # là ghi chú)")
 
     SortTable = make_sort_table(tk, ttk, filedialog)
