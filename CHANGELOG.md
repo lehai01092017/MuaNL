@@ -1,6 +1,6 @@
 # CHANGELOG – QuetCamera
 
-## v2.1 (1.11) – 03/12/2026
+## v2.1 (1.14) – 03/12/2026
 - **Live view viết lại**: tách cửa sổ giữ đúng bố cục (số ô, camera, luồng, zoom); menu "Sang màn hình ▸",
   "Trải ra tất cả màn hình"; cửa sổ mới tự đặt sang màn hình chưa có Live view; kéo camera vào ô ở mọi màn hình.
 - **F11/Esc**: bỏ `bind_all`; F11 ở cửa sổ tách chỉ bật/tắt chính nó; F11 ở tab mở cửa sổ toàn màn hình đúng lưới +
@@ -18,6 +18,9 @@
 - **Nhiều dải IP**: ô nhiều dòng, `# tên dải`, đếm sống + báo lỗi theo dòng, dải đã lưu có ô tick (dùng chung 2 tab,
   chuyển từ lịch sử cũ), cột "Dải" + lọc theo dải; "📊 Xuất Excel tổng hợp" 5 sheet (Tong_hop, Camera_ONVIF, Ping_IP,
   Theo_dai, Thong_tin) – không ghi mật khẩu; `write_xlsx_multi` không cần thư viện.
+- **Tự cập nhật mở lại được app**: trước đây sau khi thay file, app mới thoát ngay vì thừa hưởng biến `_PYI_*`/`_MEIPASS*`
+  của exe cũ. Nay xoá các biến đó, đợi cả tiến trình mẹ, chạy .bat tách khỏi job. (Bản 1.10–1.13 vẫn dùng .bat cũ nên lần
+  cập nhật từ các bản đó lên vẫn phải tự mở lại app một lần; từ bản này trở đi tự mở lại.)
 - Dòng lệnh: `--range-file`, `--ping` + `--range` ra Excel tổng hợp, `--update-check` (mã 10 = có bản mới), `--update-apply`.
 
 ## v2 (1.8 trở đi) – 02/12/2026

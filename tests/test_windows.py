@@ -13,6 +13,9 @@ print("ping 192.0.2.123:", off)
 assert not off[0]
 
 # Giả lập cập nhật: tiến trình đang chạy -> thoát -> file được thay -> chạy lại
+for _f in ("restarted.txt", "target.bin", "new.bin"):          # xoá file sót lại từ lần chạy trước
+    if os.path.exists(_f):
+        os.remove(_f)
 open("target.bin", "w").write("old")
 open("new.bin", "w").write("new")
 p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(4)"])

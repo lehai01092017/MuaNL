@@ -65,3 +65,12 @@ def test_selection_select_all_visible_only():
     assert s.toggle_all(["10.0.0.1", "10.0.0.2"]) is False and s.ips == {"10.0.0.9"}
     s.keep_only(["10.0.0.1"])
     assert s.ips == set()
+
+
+def test_restart_env_drops_pyinstaller_vars(monkeypatch):
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", r"C:\Temp\_MEI123")
+    monkeypatch.setenv("_MEIPASS2", r"C:\Temp\_MEI123")
+    monkeypatch.setenv("QUETCAMERA_HOME", "x")
+    env = Q.clean_env()
+    assert not any(k.upper().startswith(("_PYI_", "_MEI")) for k in env)
+    assert env["PYINSTALLER_RESET_ENVIRONMENT"] == "1" and env["QUETCAMERA_HOME"] == "x"

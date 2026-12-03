@@ -395,20 +395,26 @@ def download_update(info, dest_dir, on_progress=None):
     return path
 
 
-def schedule_replace(new_path, target_path, pid, restart_cmd=None):
+def schedule_replace(new_path, target_path, pid, restart_cmd=None, wait_pids=None):
     """Windows: chạy 1 file .bat ẩn, đợi chương trình hiện tại thoát rồi thay file và mở lại.
-    Ghi nhật ký vào %TEMP%\\quetcamera_update.log để tra lỗi."""
+    Ghi nhật ký vào %TEMP%\\quetcamera_update.log để tra lỗi.
+    Exe một file (PyInstaller): đợi cả tiến trình mẹ (bootloader) thoát, và chạy .bat TÁCH KHỎI JOB của exe –
+    nếu không, khi bootloader thoát, Windows tắt luôn mọi tiến trình trong job, kể cả bản vừa mở lại."""
     tmp = tempfile.gettempdir()
     bat = os.path.join(tmp, f"quetcamera_update_{pid}.bat")
     log = os.path.join(tmp, "quetcamera_update.log")
     restart = f'start "" {restart_cmd}' if restart_cmd else f'start "" "{target_path}"'
+    pids = [pid] + [x for x in (wait_pids or []) if x and x != pid]
     lines = [
         "@echo off",
         "setlocal EnableDelayedExpansion",
-        f'echo [%date% %time%] bat bat dau, cho PID {pid} thoat > "{log}"',
-        ":wait",
-        f'tasklist /FI "PID eq {pid}" /NH 2>nul | find " {pid} " >nul',
-        "if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)",
+        f'echo [%date% %time%] bat bat dau, cho PID {" ".join(map(str, pids))} thoat > "{log}"',
+    ]
+    for i, x in enumerate(pids):
+        lines += [f":wait{i}",
+                  f'tasklist /FI "PID eq {x}" /NH 2>nul | find " {x} " >nul',
+                  f"if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait{i})"]
+    lines += [
         f'echo [%time%] chuong trinh da thoat >> "{log}"',
         "set n=0",
         ":move",
@@ -427,9 +433,32 @@ def schedule_replace(new_path, target_path, pid, restart_cmd=None):
     ]
     with open(bat, "w", encoding="mbcs" if IS_WIN else "utf-8", newline="\r\n") as f:
         f.write("\n".join(lines) + "\n")
-    # Cửa sổ ẩn (CREATE_NO_WINDOW) + nhóm tiến trình riêng để không bị tắt theo chương trình chính
-    subprocess.Popen(["cmd", "/c", bat], creationflags=NO_WINDOW | 0x00000200, close_fds=True)
+    # Cửa sổ ẩn (CREATE_NO_WINDOW) + nhóm tiến trình riêng + tách khỏi job (CREATE_BREAKAWAY_FROM_JOB) nếu được
+    flags = NO_WINDOW | 0x00000200
+    env = clean_env()
+    try:
+        subprocess.Popen(["cmd", "/c", bat], creationflags=flags | 0x01000000, close_fds=True, env=env)
+    except OSError:
+        subprocess.Popen(["cmd", "/c", bat], creationflags=flags, close_fds=True, env=env)
     return bat
+
+
+def clean_env():
+    """Môi trường cho tiến trình mở lại: bỏ biến _PYI_* / _MEIPASS* của exe một file đang chạy.
+    Exe mới thừa hưởng các biến này sẽ tưởng mình là tiến trình con của exe cũ (thư mục _MEI đã bị xoá) và thoát ngay."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("_PYI_", "_MEIPASS", "_MEI"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
+def onefile_parent_pid():
+    """Exe một file: PID của bootloader (tiến trình mẹ) – cũng phải thoát hẳn trước khi thay file / mở lại."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        try:
+            return os.getppid()
+        except Exception:
+            return None
+    return None
 
 
 # ---------------------------------------------------------------- giao diện
@@ -916,7 +945,7 @@ def run_gui(selftest_dir=None):
                     v_upd.set(f"Đang tải bản mới… {g * 100 // t if t else 0}%")
                 elif kind == "upd_ready":
                     persist()
-                    schedule_replace(a, sys.executable, os.getpid())
+                    schedule_replace(a, sys.executable, os.getpid(), wait_pids=[onefile_parent_pid()])
                     root.destroy()
                     return
                 elif kind == "error":
@@ -1001,7 +1030,8 @@ def update_cli(apply=False):
         print(f"Tải bản mới lỗi: {e}")
         return 1
     print(f"Đã tải và kiểm SHA-256: {new}")
-    schedule_replace(new, sys.executable, os.getpid(), restart_cmd=f'"{sys.executable}" --version')
+    schedule_replace(new, sys.executable, os.getpid(), restart_cmd=f'"{sys.executable}" --version',
+                     wait_pids=[onefile_parent_pid()])
     print("Sẽ thay file khi chương trình thoát, rồi chạy lại bằng --version. Nhật ký: "
           + os.path.join(tempfile.gettempdir(), "quetcamera_update.log"))
     return 0
