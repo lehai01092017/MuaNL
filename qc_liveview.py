@@ -1,11 +1,20 @@
 # -*- coding: utf-8 -*-
 """Live view: lưới 1/4/8/16/32/64 ô, ghép một ảnh numpy cho cả lưới rồi cập nhật MỘT PhotoImage,
-cửa sổ tách nhiều màn hình, lưu/nạp bố cục. Phần hình học & bố cục là hàm thuần để test."""
+zoom bằng chuột (zoom quang trước, hết quang thì zoom số đến ×20), cửa sổ tách nhiều màn hình, lưu/nạp bố cục.
+Phần hình học, zoom, F11, màn hình, bố cục là hàm thuần để test."""
+import copy
+import os
 import platform
+import queue
+import threading
 import time
 
 GRIDS = [1, 4, 8, 16, 32, 64]
 IS_WIN = platform.system() == "Windows"
+ZOOM_MAX = 20.0
+ZOOM_MAX_SUB = 4.0          # luồng phụ không cho quá ×4 (vỡ hình)
+ZOOM_STEP = 1.25            # mỗi nấc cuộn
+MAIN_ABOVE = 2.0            # zoom số > ×2 tự chuyển luồng chính
 
 
 # ---------------------------------------------------------------- hình học lưới
@@ -45,9 +54,182 @@ def fps_for(n):
     return 15 if n <= 16 else 8
 
 
+# ---------------------------------------------------------------- zoom số (hàm thuần)
+def new_zoom():
+    return {"z": 1.0, "cx": 0.5, "cy": 0.5}
+
+
+def _fit(cw, ch, aspect):
+    """Vùng ảnh (giữ tỷ lệ `aspect` = w/h) trong ô cw x ch: (ox, oy, dw, dh)."""
+    if cw / max(ch, 1) > aspect:
+        dh = ch
+        dw = ch * aspect
+    else:
+        dw = cw
+        dh = cw / aspect
+    return (cw - dw) / 2, (ch - dh) / 2, dw, dh
+
+
+def _clamp_center(st):
+    z = st["z"]
+    half = 0.5 / z
+    st["cx"] = min(max(st["cx"], half), 1 - half)
+    st["cy"] = min(max(st["cy"], half), 1 - half)
+    return st
+
+
+def zoom_at(state, mx, my, factor, cw, ch, aspect=16 / 9, zmax=ZOOM_MAX):
+    """Zoom số quanh điểm con trỏ (mx, my trong ô cw x ch). Điểm dưới con trỏ đứng yên (trừ khi chạm mép khung)."""
+    st = state
+    ox, oy, dw, dh = _fit(cw, ch, aspect)
+    px = min(max((mx - ox) / dw, 0.0), 1.0)
+    py = min(max((my - oy) / dh, 0.0), 1.0)
+    z0 = st["z"]
+    u = st["cx"] + (px - 0.5) / z0          # toạ độ chuẩn hoá trong khung gốc dưới con trỏ
+    v = st["cy"] + (py - 0.5) / z0
+    z1 = min(max(z0 * factor, 1.0), zmax)
+    st["z"] = z1
+    st["cx"] = u - (px - 0.5) / z1
+    st["cy"] = v - (py - 0.5) / z1
+    return _clamp_center(st)
+
+
+def pan(state, dx, dy, cw, ch, aspect=16 / 9):
+    """Kéo chuột dx, dy pixel: di chuyển vùng xem theo hình (kéo phải -> thấy phần bên trái)."""
+    ox, oy, dw, dh = _fit(cw, ch, aspect)
+    state["cx"] -= dx / (dw * state["z"])
+    state["cy"] -= dy / (dh * state["z"])
+    return _clamp_center(state)
+
+
+def crop_rect(state, fw, fh):
+    """Vùng cắt (x, y, w, h) trong khung fw x fh: luôn trong khung, giữ tỷ lệ, z giới hạn ×1–×20."""
+    z = min(max(state.get("z", 1.0), 1.0), ZOOM_MAX)
+    w = max(1, int(round(fw / z)))
+    h = max(1, int(round(fh / z)))
+    cx = state.get("cx", 0.5) * fw
+    cy = state.get("cy", 0.5) * fh
+    x = int(round(min(max(cx - w / 2, 0), fw - w)))
+    y = int(round(min(max(cy - h / 2, 0), fh - h)))
+    return x, y, w, h
+
+
+def source_point(state, mx, my, cw, ch, aspect=16 / 9):
+    """Điểm chuẩn hoá (0..1) trong khung gốc nằm dưới con trỏ – dùng để kiểm tra 'điểm đứng yên'."""
+    ox, oy, dw, dh = _fit(cw, ch, aspect)
+    px, py = (mx - ox) / dw, (my - oy) / dh
+    return state["cx"] + (px - 0.5) / state["z"], state["cy"] + (py - 0.5) / state["z"]
+
+
+def zoom_plan(state, steps):
+    """Chuỗi zoom cho `steps` nấc cuộn (+ = vào). state: z, zmax, optical (được dùng zoom quang),
+    maxed (quang đã hết tele), at_wide (quang đã hết wide), digital (được dùng zoom số).
+    Vào: quang trước, hết quang thì số. Ra: số về ×1 trước, rồi mới quang ra.
+    Trả về [("optical", ±n) | ("digital", hệ_số)] đã gộp các nấc liền nhau."""
+    z = state.get("z", 1.0)
+    zmax = state.get("zmax", ZOOM_MAX)
+    opt = state.get("optical", False)
+    dig = state.get("digital", True)
+    maxed = state.get("maxed", False)
+    at_wide = state.get("at_wide", False)
+    out = []
+
+    def add(kind, val):
+        if out and out[-1][0] == kind:
+            out[-1] = (kind, out[-1][1] + val if kind == "optical" else out[-1][1] * val)
+        else:
+            out.append((kind, val))
+    for _ in range(abs(int(steps))):
+        if steps > 0:
+            if opt and not maxed:
+                add("optical", 1)
+            elif dig and z < zmax - 1e-9:
+                f = min(ZOOM_STEP, zmax / z)
+                z *= f
+                add("digital", f)
+        else:
+            if dig and z > 1 + 1e-9:
+                f = max(1 / ZOOM_STEP, 1 / z)
+                z *= f
+                add("digital", f)
+            elif opt and not at_wide:
+                add("optical", -1)
+    return out
+
+
+def _same(a, b):
+    if a is None or b is None:
+        return False
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) < 0.005
+    try:
+        import numpy as np
+        return float(np.mean(np.abs(a.astype("float32") - b.astype("float32")))) < 2.0
+    except Exception:
+        return False
+
+
+def optical_maxed(history):
+    """history: vị trí zoom (0..1) hoặc ảnh thu nhỏ sau mỗi lần zoom vào.
+    Hết tele khi vị trí ≥ 0,99, hoặc 2 lần zoom liên tiếp mà vị trí/ảnh không đổi."""
+    if not history:
+        return False
+    last = history[-1]
+    if isinstance(last, (int, float)) and last >= 0.99:
+        return True
+    return len(history) >= 3 and _same(history[-1], history[-2]) and _same(history[-2], history[-3])
+
+
+def zoom_label(z, pos=None, maxed=False, busy=False, optical=False):
+    """Chữ góc trên phải ô: 'Quang 35%', 'Quang tối đa · Số ×4,0', 'Số ×6,3' (… khi đang gửi lệnh quang)."""
+    parts = []
+    if optical and (maxed or pos is not None):
+        parts.append("Quang tối đa" if maxed else f"Quang {int(round(pos * 100))}%")
+    if z > 1.001:
+        parts.append("Số ×" + f"{z:.1f}".replace(".", ","))
+    if not parts and not busy:
+        return ""
+    return "🔍 " + " · ".join(parts or ["Quang"]) + ("…" if busy else "")
+
+
+# ---------------------------------------------------------------- F11 / Esc (hàm thuần)
+def f11_target(focus_toplevel, main_toplevel, windows):
+    """Ai xử lý F11: ("open_f11", None) | ("close", w) | ("toggle", w) | ("none", None)."""
+    if focus_toplevel is main_toplevel:
+        w = next((w for w in windows if getattr(w, "from_f11", False)), None)
+        return ("close", w) if w else ("open_f11", None)
+    w = next((w for w in windows if w.top is focus_toplevel), None)
+    if w is None:
+        return ("none", None)
+    return ("close", w) if w.from_f11 else ("toggle", w)
+
+
+def esc_target(focus_toplevel, main_toplevel, windows):
+    """Esc: cửa sổ F11 -> đóng; cửa sổ tách đang toàn màn hình -> thoát toàn màn hình; còn lại -> không làm gì."""
+    w = next((w for w in windows if w.top is focus_toplevel), None)
+    if w is None:
+        return ("none", None)
+    if w.from_f11:
+        return ("close", w)
+    return ("exit_full", w) if w.full else ("none", None)
+
+
 # ---------------------------------------------------------------- màn hình
+def _fake_monitors(spec):
+    out = []
+    for i, part in enumerate(p for p in spec.split(";") if p.strip()):
+        x, y, w, h = (int(float(v)) for v in part.split(","))
+        out.append({"name": f"\\\\.\\DISPLAY{i + 1}", "rect": [x, y, w, h], "work": [x, y, w, h - 40],
+                    "primary": i == 0})
+    return out
+
+
 def monitors():
-    """[{name, rect: [x,y,w,h], work: [...], primary}] – toạ độ pixel thật (app đã bật DPI awareness)."""
+    """[{name, rect: [x,y,w,h], work: [...], primary}] – pixel thật (app đã bật DPI awareness).
+    QC_FAKE_MONITORS="0,0,1920,1080;1920,0,1920,1080" để giả lập (test)."""
+    fake = os.environ.get("QC_FAKE_MONITORS")
+    if fake:
+        return _fake_monitors(fake)
     if not IS_WIN:
         return []
     import ctypes
@@ -77,34 +259,111 @@ def monitors():
     return out
 
 
+def ordered(mons):
+    """Màn hình chính trước, rồi theo vị trí (trái -> phải, trên -> dưới). Số thứ tự = vị trí + 1."""
+    return sorted(mons, key=lambda m: (not m["primary"], m["rect"][0], m["rect"][1]))
+
+
+def monitor_no(name, mons):
+    for i, m in enumerate(ordered(mons)):
+        if m["name"] == name:
+            return i + 1
+    return 0
+
+
+def monitor_label(m, mons):
+    n = monitor_no(m["name"], mons)
+    return f"Màn hình {n}{' (chính)' if m['primary'] else ''} {m['rect'][2]}×{m['rect'][3]}"
+
+
 def monitor_of(rect, mons):
-    """Tên màn hình chứa tâm cửa sổ."""
+    """Tên màn hình chứa tâm cửa sổ (không thấy thì màn hình gần nhất)."""
     if not mons:
         return ""
     x, y, w, h = rect
     cx, cy = x + w / 2, y + h / 2
+    best, dist = None, None
     for m in mons:
         mx, my, mw, mh = m["rect"]
         if mx <= cx < mx + mw and my <= cy < my + mh:
             return m["name"]
-    return next((m["name"] for m in mons if m["primary"]), mons[0]["name"])
+        d = (max(mx - cx, 0, cx - mx - mw)) ** 2 + (max(my - cy, 0, cy - my - mh)) ** 2
+        if dist is None or d < dist:
+            best, dist = m["name"], d
+    return best
 
 
-def place_rect(rect, monitor, mons):
-    """Vị trí khi nạp bố cục: màn hình còn -> giữ nguyên; không còn -> đưa về màn hình chính, giữ kích thước."""
+def find_monitor(name, mons):
+    return next((m for m in mons if m["name"] == name), None)
+
+
+def primary(mons):
+    return next((m for m in mons if m["primary"]), mons[0]) if mons else None
+
+
+def choose_monitor(mons, used):
+    """Màn hình cho cửa sổ tách mới: ưu tiên màn hình phụ chưa có cửa sổ Live view, rồi màn hình chưa dùng,
+    rồi màn hình phụ, cuối cùng màn hình chính."""
     if not mons:
-        return list(rect), False
-    names = {m["name"]: m for m in mons}
+        return None
+    om = ordered(mons)
+    free = [m for m in om if m["name"] not in used]
+    for group in ([m for m in free if not m["primary"]], free, [m for m in om if not m["primary"]], om):
+        if group:
+            return group[0]
+    return om[0]
+
+
+def center_rect(mon, w, h):
+    wx, wy, ww, wh = mon["work"]
+    w, h = min(int(w), ww), min(int(h), wh)
+    return [wx + (ww - w) // 2, wy + (wh - h) // 2, w, h]
+
+
+def rel_rect(rect, mon):
+    """Vị trí tương đối trong màn hình (đổi độ phân giải vẫn đúng)."""
+    mx, my, mw, mh = mon["rect"]
     x, y, w, h = rect
-    if monitor in names:
-        return [x, y, w, h], True
-    prim = next((m for m in mons if m["primary"]), mons[0])
-    wx, wy, ww, wh = prim["work"]
-    w, h = min(w, ww), min(h, wh)
-    return [wx + (ww - w) // 2, wy + (wh - h) // 2, w, h], False
+    return [round((x - mx) / mw, 5), round((y - my) / mh, 5), round(w / mw, 5), round(h / mh, 5)]
+
+
+def abs_rect(rel, mon):
+    mx, my, mw, mh = mon["rect"]
+    return [int(round(mx + rel[0] * mw)), int(round(my + rel[1] * mh)), int(round(rel[2] * mw)), int(round(rel[3] * mh))]
+
+
+def place_rect(rect, monitor, mons, rel=None):
+    """Vị trí khi nạp bố cục: màn hình còn -> đúng màn hình đó (theo vị trí tương đối nếu có);
+    không còn -> giữa màn hình chính, giữ kích thước. Trả về (rect, còn_màn_hình)."""
+    if not mons:
+        return list(rect or [100, 100, 960, 600]), False
+    m = find_monitor(monitor, mons)
+    if m is not None:
+        return (abs_rect(rel, m) if rel else list(rect)), True
+    p = primary(mons)
+    w, h = (rect or [0, 0, 960, 600])[2:]
+    if rel and not rect:
+        w, h = rel[2] * p["rect"][2], rel[3] * p["rect"][3]
+    return center_rect(p, w, h), False
+
+
+def window_title(layout_name, dirty, mon_no, grid, f11=False):
+    name = (layout_name or "(chưa lưu)") + ("*" if dirty else "")
+    return f"Live view – {name} – Màn hình {mon_no} – {grid} ô" + (" – F11" if f11 else "")
 
 
 # ---------------------------------------------------------------- bố cục (dữ liệu)
+def clean_zoom(z):
+    if not z:
+        return None
+    try:
+        st = {"z": min(max(float(z.get("z", 1)), 1.0), ZOOM_MAX), "cx": float(z.get("cx", 0.5)),
+              "cy": float(z.get("cy", 0.5))}
+    except (TypeError, ValueError):
+        return None
+    return _clamp_center(st) if st["z"] > 1.001 else None
+
+
 def clean_cells(cells, n):
     out = []
     for c in (cells or [])[:n]:
@@ -112,6 +371,9 @@ def clean_cells(cells, n):
             d = {"ip": c["ip"], "stream": c.get("stream") or "auto"}
             if c.get("fisheye_mode"):
                 d["fisheye_mode"] = c["fisheye_mode"]
+            z = clean_zoom(c.get("zoom"))
+            if z:
+                d["zoom"] = z
             out.append(d)
         else:
             out.append(None)
@@ -131,10 +393,250 @@ def normalize_layout(d):
         else:
             item.update(monitor=w.get("monitor", ""), rect=list(w.get("rect") or [100, 100, 960, 600]),
                         fullscreen=bool(w.get("fullscreen")))
+            if w.get("rel"):
+                item["rel"] = [float(v) for v in w["rel"]][:4]
         wins.append(item)
     if not any(w.get("embedded") for w in wins):
         wins.insert(0, {"embedded": True, "grid": 4, "cells": [None] * 64})
-    return {"windows": wins}
+    out = {"windows": wins}
+    if (d or {}).get("name"):
+        out["name"] = d["name"]
+    return out
+
+
+def copy_grid(d):
+    return copy.deepcopy({"grid": d.get("grid", 4), "cells": clean_cells(d.get("cells"), 64)})
+
+
+# ---------------------------------------------------------------- Win32: cửa sổ ↔ màn hình
+def hwnd_of(top):
+    try:
+        return int(top.wm_frame(), 16)
+    except Exception:
+        return top.winfo_id()
+
+
+def monitor_of_window(top, mons=None):
+    """Màn hình chứa cửa sổ: MonitorFromWindow(MONITOR_DEFAULTTONEAREST) + GetMonitorInfoW."""
+    mons = mons if mons is not None else monitors()
+    if os.environ.get("QC_FAKE_MONITORS") or not IS_WIN:
+        top.update_idletasks()
+        return find_monitor(monitor_of([top.winfo_rootx(), top.winfo_rooty(), top.winfo_width(),
+                                        top.winfo_height()], mons), mons)
+    import ctypes
+    from ctypes import wintypes
+
+    class MONITORINFOEXW(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD), ("szDevice", wintypes.WCHAR * 32)]
+    user32 = ctypes.windll.user32
+    user32.MonitorFromWindow.restype = wintypes.HMONITOR
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    hmon = user32.MonitorFromWindow(hwnd_of(top), 2)
+    mi = MONITORINFOEXW()
+    mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
+    if hmon and user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+        return find_monitor(mi.szDevice, mons) or {
+            "name": mi.szDevice, "primary": bool(mi.dwFlags & 1),
+            "rect": [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
+                     mi.rcMonitor.bottom - mi.rcMonitor.top],
+            "work": [mi.rcWork.left, mi.rcWork.top, mi.rcWork.right - mi.rcWork.left, mi.rcWork.bottom - mi.rcWork.top]}
+    return primary(mons)
+
+
+def window_rect(top):
+    """GetWindowRect thật (pixel) – dùng để kiểm tra toàn màn hình đúng rcMonitor."""
+    if IS_WIN and not os.environ.get("QC_FAKE_MONITORS"):
+        import ctypes
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        if ctypes.windll.user32.GetWindowRect(hwnd_of(top), ctypes.byref(r)):
+            return [r.left, r.top, r.right - r.left, r.bottom - r.top]
+    top.update_idletasks()
+    return [top.winfo_rootx(), top.winfo_rooty(), top.winfo_width(), top.winfo_height()]
+
+
+# ---------------------------------------------------------------- zoom quang: một camera, một thread lệnh
+class OpticalController:
+    """Gửi lệnh zoom quang đúng thứ tự (một thread), nhớ vị trí ban đầu để trả lại, tự Stop sau 300 ms
+    và Auto Focus sau 500 ms nếu camera không ở chế độ AF tự động. sig_fn() trả ảnh thu nhỏ (camera không báo vị trí)."""
+
+    def __init__(self, info, backup_folder, on_status=None, sig_fn=None, settle=0.6):
+        import qc_onvif as O
+        self.O = O
+        self.info = info
+        self.cam = O.Camera.from_info(info, timeout=4)
+        self.oz = O.OpticalZoom(self.cam, info)
+        self.backup_folder = backup_folder
+        self.on_status, self.sig_fn, self.settle = on_status, sig_fn, settle
+        self.q = queue.Queue()
+        self.initial = None            # vị trí zoom ban đầu (None = chưa đọc / camera không báo)
+        self.initial_focus = None
+        self.read_initial = False
+        self.moved = False
+        self.pos = None
+        self.maxed = False
+        self.at_wide = False
+        self.busy = False
+        self.history = []
+        self.warn = ""
+        self.log = []                  # để test: ("step", n), ("stop",), ("af", ok), ("restore", how)
+        self._thread = threading.Thread(target=self._run, daemon=True, name=f"optical-{info.get('ip')}")
+        self._thread.start()
+
+    @property
+    def available(self):
+        return self.oz.available
+
+    def zoom(self, n, on_leftover=None):
+        """n nấc (+ vào). Nấc không zoom quang được nữa (đã hết tele) trả về qua on_leftover(n_còn_lại)."""
+        self.busy = True
+        self.q.put(("zoom", n, on_leftover))
+
+    def restore(self, on_done=None):
+        self.q.put(("restore", on_done))
+
+    def autofocus(self):
+        self.q.put(("af",))
+
+    def close(self):
+        self.q.put(("quit",))
+
+    # --- thread ---
+    def _status(self):
+        if self.on_status:
+            try:
+                self.on_status(self)
+            except Exception:
+                pass
+
+    def _remember(self):
+        if not self.read_initial:
+            self.read_initial = True
+            self.initial = self.oz.position()
+            self.initial_focus = self.oz.focus_value()
+            self.pos = self.initial
+
+    def _sample(self):
+        time.sleep(self.settle)
+        p = self.oz.position()
+        self.pos = p
+        if p is not None:
+            self.history.append(p)
+        elif self.sig_fn:
+            self.history.append(self.sig_fn())
+        self.maxed = optical_maxed(self.history)
+        self.at_wide = p is not None and p <= 0.005
+
+    def _do_zoom(self, n, on_leftover):
+        self._remember()
+        d = 1 if n > 0 else -1
+        left = abs(n)
+        while left:
+            if d > 0 and self.maxed:
+                break
+            if d < 0 and self.at_wide:
+                break
+            try:
+                self.oz.step(d)
+            except Exception as e:      # noqa: BLE001
+                self.warn = f"Zoom quang lỗi: {e}"
+                break
+            self.log.append(("step", d))
+            self.moved = True
+            if d < 0:
+                self.maxed = False
+                self.history = []
+            self._sample()
+            left -= 1
+            self._status()
+        if left and on_leftover:
+            on_leftover(d * left)
+
+    def _af_if_needed(self):
+        vs = self.info.get("vs_token")
+        mode = None
+        try:
+            if vs and self.cam.services.get("imaging"):
+                mode = self.cam.imaging_settings(vs).get("Focus.AutoFocusMode")
+        except Exception:
+            mode = None
+        if str(mode).upper() == "AUTO":
+            self.log.append(("af", "camera đang AF tự động"))
+            return
+        try:
+            ok, how = self.O.auto_focus(self.cam, vs, self.backup_folder, wait=1.0)
+        except Exception as e:      # noqa: BLE001
+            ok, how = False, str(e)
+        self.log.append(("af", how if ok else "không: " + how))
+
+    def _do_restore(self):
+        if not self.moved:
+            return "không đổi"
+        how = ""
+        if self.initial is not None and self.oz.can_goto():
+            self.oz.goto(self.initial, self.initial_focus)
+            how = f"về vị trí {self.initial:.2f}"
+            time.sleep(self.settle)
+            p = self.oz.position()
+            if p is not None and abs(p - self.initial) > 0.02:
+                self.warn = f"Zoom quang chưa về đúng vị trí cũ ({p:.2f} ≠ {self.initial:.2f})"
+        else:
+            self.oz.undo_by_time()
+            how = "zoom ngược đúng thời gian đã zoom"
+            self.warn = "Camera không báo vị trí zoom: đã zoom ngược theo thời gian, có thể lệch chút ít"
+        self.log.append(("restore", how))
+        self._af_if_needed()
+        self.moved = False
+        self.read_initial = False
+        self.history = []
+        self.maxed = self.at_wide = False
+        self.pos = self.initial
+        return how
+
+    def _run(self):
+        pending_af = False
+        while True:
+            try:
+                item = self.q.get(timeout=0.3 if self.busy else 1.0)
+            except queue.Empty:
+                if self.busy:                      # ngừng zoom 300 ms -> Stop, 500 ms sau Auto Focus
+                    try:
+                        self.oz.stop()
+                    except Exception:
+                        pass
+                    self.log.append(("stop",))
+                    self.busy = False
+                    pending_af = True
+                    self._status()
+                    try:
+                        item = self.q.get(timeout=0.5)
+                    except queue.Empty:
+                        item = None
+                    if item is None:
+                        if pending_af:
+                            self._af_if_needed()
+                            pending_af = False
+                        continue
+                else:
+                    continue
+            kind = item[0]
+            try:
+                if kind == "quit":
+                    return
+                if kind == "zoom":
+                    pending_af = False
+                    self._do_zoom(item[1], item[2])
+                elif kind == "restore":
+                    how = self._do_restore()
+                    self.busy = False
+                    if item[1]:
+                        item[1](how)
+                elif kind == "af":
+                    self._af_if_needed()
+            except Exception as e:      # noqa: BLE001
+                self.warn = str(e)
+            self._status()
 
 
 # ---------------------------------------------------------------- widget lưới
@@ -145,8 +647,9 @@ def make_live_grid(tk):
     import qc_fisheye as F
     from qc_video import POOL, fit_into
 
-    def font(size):
-        for name in ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf"):
+    def font(size, emoji=False):
+        names = ("seguiemj.ttf",) if emoji else ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")
+        for name in names:
             try:
                 return ImageFont.truetype(name, size)
             except Exception:
@@ -155,21 +658,25 @@ def make_live_grid(tk):
 
     FONTS = {}
 
-    def get_font(size):
-        if size not in FONTS:
-            FONTS[size] = font(size)
-        return FONTS[size]
+    def get_font(size, emoji=False):
+        if (size, emoji) not in FONTS:
+            FONTS[(size, emoji)] = font(size, emoji)
+        return FONTS[(size, emoji)]
 
     class LiveGrid:
-        """Một lưới video trong `parent`. Mỗi ô: {"ip", "stream": auto|main|sub, "fisheye_mode"}."""
+        """Một lưới video trong `parent`. Mỗi ô: {"ip", "stream": auto|main|sub, "fisheye_mode", "zoom"}."""
 
         def __init__(self, parent, app, grid=4, single=False, on_change=None, bg="#000"):
             self.app, self.grid, self.single, self.on_change = app, grid, single, on_change
             self.cells = [None] * 64
-            self.zoom = None
+            self.zoom = None                # ô đang phóng to 1×1
             self.readers = {}               # url -> StreamReader đang giữ
             self.photo = None
             self.last_frames = {}           # idx -> thời điểm có khung gần nhất (để test/selftest)
+            self.frame_size = {}            # idx -> (w, h) khung gốc
+            self.optical_used = set()       # ip đã zoom quang trong lưới này (trả lại khi thoát)
+            self.hover = None
+            self._wheel = None
             # khung giữ kích thước: ảnh to không đẩy cửa sổ phình ra
             self.box = tk.Frame(parent, bg=bg, width=320, height=180)
             self.box.pack(fill="both", expand=True)
@@ -182,6 +689,9 @@ def make_live_grid(tk):
             self.label.bind("<ButtonPress-1>", self._on_press)
             self.label.bind("<B1-Motion>", self._on_drag)
             self.label.bind("<MouseWheel>", self._on_wheel)
+            self.label.bind("<Motion>", lambda e: setattr(self, "hover", self.index_at(e.x, e.y)))
+            self.label.bind("<Key-0>", lambda e: self.reset_zoom(self.target_idx()))
+            self.label.bind("<Home>", lambda e: self.reset_zoom(self.target_idx()))
             self.running = True
             self._drag = None
             self.label.after(300, self._tick)
@@ -197,15 +707,18 @@ def make_live_grid(tk):
             return list(enumerate(grid_cells(self.grid, w, h)))
 
         def set_grid(self, n):
-            self.grid, self.zoom = n, None
+            self.leave_zoom()
+            self.grid = n
             self._changed()
 
-        def assign(self, idx, ip, stream=None, fisheye_mode=None):
+        def assign(self, idx, ip, stream=None, fisheye_mode=None, zoom=None):
             if idx is None or idx >= 64:
                 return
             self.cells[idx] = {"ip": ip, "stream": stream or "auto"} if ip else None
             if ip and fisheye_mode:
                 self.cells[idx]["fisheye_mode"] = fisheye_mode
+            if ip and zoom:
+                self.cells[idx]["zoom"] = clean_zoom(zoom)
             self._changed()
 
         def first_empty(self):
@@ -226,13 +739,42 @@ def make_live_grid(tk):
                     return r
             return None
 
+        def target_idx(self):
+            if self.zoom is not None:
+                return self.zoom
+            if self.single:
+                return 0
+            return self.hover
+
+        def zoom_state(self, idx, create=False):
+            c = self.cells[idx] if idx is not None else None
+            if not c:
+                return None
+            if not c.get("zoom") and create:
+                c["zoom"] = new_zoom()
+            return c.get("zoom")
+
+        def digital(self, idx):
+            st = self.zoom_state(idx)
+            return st["z"] if st else 1.0
+
         def stream_of(self, idx):
             c = self.cells[idx]
             if not c:
                 return None
             if c.get("stream") in ("main", "sub"):
                 return c["stream"]
+            if self.digital(idx) > MAIN_ABOVE:
+                return "main"                       # zoom số > ×2 tự sang luồng chính
             return "main" if (self.zoom is not None or self.single) else auto_stream(self.grid)
+
+        def zmax(self, idx):
+            return ZOOM_MAX_SUB if self.stream_of(idx) == "sub" and (self.cells[idx] or {}).get("stream") == "sub" \
+                else ZOOM_MAX
+
+        def aspect(self, idx):
+            fw, fh = self.frame_size.get(idx, (16, 9))
+            return fw / max(fh, 1)
 
         def _changed(self):
             if self.on_change:
@@ -242,10 +784,128 @@ def make_live_grid(tk):
             return {"grid": self.grid, "cells": clean_cells(self.cells, 64)}
 
         def from_dict(self, d):
+            self.leave_zoom()
             self.grid = d.get("grid", 4) if d.get("grid") in GRIDS else 4
             self.cells = clean_cells(d.get("cells"), 64)
-            self.zoom = None
             self._changed()
+
+        # --- zoom ---
+        def optical(self, idx):
+            c = self.cells[idx] if idx is not None else None
+            if not c:
+                return None
+            return self.app.optical_ctl(c["ip"], self)
+
+        def _on_wheel(self, e):
+            idx = self.index_at(e.x, e.y)
+            if idx is None or not self.cells[idx]:
+                return "break"
+            hit = self._fe_hit(e.x, e.y)
+            if hit:
+                fidx, r = hit
+                F.zoom_view(self.app.fisheye[self.cells[fidx]["ip"]], r[1], 1 if e.delta > 0 else -1)
+                return "break"
+            if self.fisheye_cfg(idx):
+                return "break"
+            steps = 1 if e.delta > 0 else -1
+            if abs(e.delta) >= 240:
+                steps *= abs(e.delta) // 120
+            shift, ctrl = bool(e.state & 0x1), bool(e.state & 0x4)
+            x0, y0, cw, ch = self.rect_of(idx)
+            self.wheel(idx, steps, e.x - x0, e.y - y0, shift=shift, ctrl=ctrl)
+            return "break"
+
+        def wheel(self, idx, steps, mx, my, shift=False, ctrl=False):
+            """Gộp các nấc cuộn dồn dập (60 ms) rồi lập kế hoạch zoom quang/số."""
+            if self._wheel and self._wheel[0] == idx and self._wheel[4:] == (shift, ctrl):
+                self._wheel[1] += steps
+                self._wheel[2], self._wheel[3] = mx, my
+                return
+            self._flush_wheel()
+            self._wheel = [idx, steps, mx, my, shift, ctrl]
+            self.label.after(60, self._flush_wheel)
+
+        def _flush_wheel(self):
+            if not self._wheel:
+                return
+            idx, steps, mx, my, shift, ctrl = self._wheel
+            self._wheel = None
+            if idx is None or idx >= 64 or not self.cells[idx]:
+                return
+            zoomed = self.single or self.zoom is not None
+            ctl = self.optical(idx)
+            has_opt = bool(ctl and ctl.available)
+            allow_opt = has_opt and (ctrl or (zoomed and not shift))
+            allow_dig = not ctrl
+            st = self.zoom_state(idx) or new_zoom()
+            plan = zoom_plan({"z": st["z"], "zmax": self.zmax(idx), "optical": allow_opt,
+                              "maxed": ctl.maxed if has_opt else True, "at_wide": ctl.at_wide if has_opt else True,
+                              "digital": allow_dig}, steps)
+            for kind, val in plan:
+                if kind == "digital":
+                    self._digital(idx, val, mx, my)
+                else:
+                    self.optical_used.add(self.cells[idx]["ip"])
+                    ip = self.cells[idx]["ip"]
+
+                    def leftover(n, idx=idx, ip=ip, mx=mx, my=my, allow=allow_dig):
+                        # hết tele giữa chừng: các nấc còn lại chuyển sang zoom số
+                        if allow:
+                            self.app.worker.call_soon(self._leftover, idx, ip, n, mx, my)
+                    ctl.zoom(val, leftover)
+            self._changed_zoom()
+
+        def _leftover(self, idx, ip, n, mx, my):
+            if self.cells[idx] and self.cells[idx]["ip"] == ip and n > 0:
+                st = self.zoom_state(idx, create=True)
+                plan = zoom_plan({"z": st["z"], "zmax": self.zmax(idx), "optical": False, "digital": True}, n)
+                for kind, val in plan:
+                    self._digital(idx, val, mx, my)
+                self._changed_zoom()
+
+        def _digital(self, idx, factor, mx, my):
+            st = self.zoom_state(idx, create=True)
+            r = self.rect_of(idx) or (0, 0) + self.size()
+            zoom_at(st, mx, my, factor, r[2], r[3], self.aspect(idx), self.zmax(idx))
+            if st["z"] <= 1.001:
+                self.cells[idx].pop("zoom", None)
+
+        def _changed_zoom(self):
+            self._changed()
+
+        def reset_zoom(self, idx, optical=True):
+            """Bỏ zoom: số về ×1, rồi trả ống kính (nếu không tick 'Giữ zoom quang')."""
+            if idx is None or not self.cells[idx]:
+                return
+            self.cells[idx].pop("zoom", None)
+            if optical:
+                self.restore_optical(self.cells[idx]["ip"])
+            self._changed()
+
+        def restore_optical(self, ip=None):
+            ips = [ip] if ip else list(self.optical_used)
+            for i in ips:
+                if self.app.keep_optical():
+                    continue
+                ctl = self.app.optical.get(i)
+                if ctl and ctl.moved:
+                    ctl.restore(on_done=lambda how, i=i: self.app.worker.call_soon(self._restored, i, how))
+                self.optical_used.discard(i)
+
+        def _restored(self, ip, how):
+            ctl = self.app.optical.get(ip)
+            msg = f"{ip}: trả ống kính {how}"
+            if ctl and ctl.warn:
+                msg += " – ⚠ " + ctl.warn
+            self.app.set_status(msg)
+
+        def leave_zoom(self):
+            """Thoát 1×1: zoom số về ×1 + trả ống kính của ô đó."""
+            if self.zoom is not None:
+                idx, self.zoom = self.zoom, None
+                if self.cells[idx]:
+                    self.cells[idx].pop("zoom", None)
+                    self.restore_optical(self.cells[idx]["ip"])
 
         # --- chuột ---
         def _on_double(self, e):
@@ -253,7 +913,7 @@ def make_live_grid(tk):
                 return
             idx = self.index_at(e.x, e.y)
             if self.zoom is not None:
-                self.zoom = None
+                self.leave_zoom()
             elif idx is not None and self.cells[idx]:
                 self.zoom = idx
             self._changed()
@@ -283,21 +943,27 @@ def make_live_grid(tk):
         def _on_press(self, e):
             self.label.focus_set()
             hit = self._fe_hit(e.x, e.y)
-            self._drag = (hit, e.x, e.y) if hit else None
+            if hit:
+                self._drag = ("fe", hit, e.x, e.y)
+                return
+            idx = self.index_at(e.x, e.y)
+            self._drag = ("pan", idx, e.x, e.y) if idx is not None and self.digital(idx) > 1.001 else None
 
         def _on_drag(self, e):
             if not self._drag:
                 return
-            (idx, r), x0, y0 = self._drag
-            ip = self.cells[idx]["ip"]
-            F.drag_view(self.app.fisheye[ip], r[1], e.x - x0, e.y - y0, r[4], r[5])
-            self._drag = ((idx, r), e.x, e.y)
-
-        def _on_wheel(self, e):
-            hit = self._fe_hit(e.x, e.y)
-            if hit:
-                idx, r = hit
-                F.zoom_view(self.app.fisheye[self.cells[idx]["ip"]], r[1], 1 if e.delta > 0 else -1)
+            if self._drag[0] == "fe":
+                _, (idx, r), x0, y0 = self._drag
+                ip = self.cells[idx]["ip"]
+                F.drag_view(self.app.fisheye[ip], r[1], e.x - x0, e.y - y0, r[4], r[5])
+                self._drag = ("fe", (idx, r), e.x, e.y)
+            else:
+                _, idx, x0, y0 = self._drag
+                st = self.zoom_state(idx)
+                if st:
+                    r = self.rect_of(idx)
+                    pan(st, e.x - x0, e.y - y0, r[2], r[3], self.aspect(idx))
+                self._drag = ("pan", idx, e.x, e.y)
 
         def _on_menu(self, e):
             idx = self.index_at(e.x, e.y)
@@ -322,11 +988,26 @@ def make_live_grid(tk):
                         fm.add_command(label=F.MODE_LABEL[mode], command=lambda md=mode: self._set_fe(idx, md))
                     m.add_cascade(label="Mắt cá", menu=fm)
                 m.add_separator()
+                m.add_command(label="Bỏ zoom (về ×1, trả ống kính)", command=lambda: self.reset_zoom(idx))
+                ctl = self.optical(idx)
+                if ctl and ctl.available:
+                    zm = tk.Menu(m, tearoff=0)
+                    zm.add_command(label="Tele (+)", command=lambda: self._opt_click(idx, 2))
+                    zm.add_command(label="Wide (−)", command=lambda: self._opt_click(idx, -2))
+                    zm.add_command(label="Auto Focus", command=ctl.autofocus)
+                    m.add_cascade(label="Zoom quang", menu=zm)
+                m.add_separator()
                 if not self.single:
                     m.add_command(label="Trả lưới" if self.zoom is not None else "Phóng to 1×1",
                                   command=lambda: self._on_double(e))
                 m.add_command(label="Xoá khỏi ô", command=lambda: self.assign(idx, None))
             m.tk_popup(e.x_root, e.y_root)
+
+        def _opt_click(self, idx, n):
+            ctl = self.optical(idx)
+            if ctl:
+                self.optical_used.add(self.cells[idx]["ip"])
+                ctl.zoom(n)
 
         def _set_stream(self, idx, v):
             self.cells[idx]["stream"] = v
@@ -363,6 +1044,18 @@ def make_live_grid(tk):
             n = 1 if (self.single or self.zoom is not None) else self.grid
             self.label.after(int(1000 / fps_for(n)), self._tick)
 
+        def signature(self, idx):
+            """Ảnh xám 32x18 của ô (nhận biết zoom quang hết khi camera không báo vị trí)."""
+            c = self.cells[idx] if idx is not None else None
+            if not c:
+                return None
+            from qc_tabs import stream_url
+            r = self.readers.get(stream_url(self.app.store.get(c["ip"]) or {}, self.stream_of(idx)))
+            f = r.latest()[0] if r else None
+            if f is None:
+                return None
+            return cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (32, 18), interpolation=cv2.INTER_AREA)
+
         def render(self):
             from qc_tabs import stream_url
             w, h = self.size()
@@ -371,7 +1064,7 @@ def make_live_grid(tk):
             canvas = np.zeros((h, w, 3), np.uint8)
             texts = []
             needed = {}
-            small = self.grid >= 32 and self.zoom is None
+            small = self.grid >= 32 and self.zoom is None and not self.single
             for idx, (x, y, cw, ch) in self.layout():
                 if cw < 4 or ch < 4:
                     continue
@@ -394,14 +1087,19 @@ def make_live_grid(tk):
                         if frame is not None and time.time() - t > 6:
                             frame = None
                     if frame is not None:
+                        fh, fw = frame.shape[:2]
+                        self.frame_size[idx] = (fw, fh)
                         cfg = self.fisheye_cfg(idx)
                         if cfg:
                             if cfg.get("cx") is None:
-                                fh, fw = frame.shape[:2]
                                 F.set_circle(self.app.fisheye[cell["ip"]], *F.detect_circle(frame), fw, fh)
                                 cfg = self.fisheye_cfg(idx)
                             img = F.dewarp(frame, cfg, cw, ch)
                         else:
+                            st = cell.get("zoom")
+                            if st and st["z"] > 1.001:
+                                zx, zy, zw, zh = crop_rect(st, fw, fh)
+                                frame = frame[zy:zy + zh, zx:zx + zw]
                             img = fit_into(frame, cw, ch)
                         canvas[y:y + ch, x:x + cw] = img
                         self.last_frames[idx] = time.time()
@@ -412,6 +1110,11 @@ def make_live_grid(tk):
                         canvas[y:y + ch, x:x + cw] = (30, 18, 18)
                         texts.append((x + cw // 2, y + ch // 2, f"Mất kết nối – {cell['ip']}" if url else
                                       f"Không có luồng video – {cell['ip']}", (240, 120, 120), 10 if small else 13, "mm"))
+                    ctl = self.app.optical.get(cell["ip"])
+                    lab = zoom_label(self.digital(idx), ctl.pos if ctl else None, ctl.maxed if ctl else False,
+                                     ctl.busy if ctl else False, bool(ctl and ctl.moved))
+                    if lab:
+                        texts.append((x + cw - 6, y + 4, lab, (255, 230, 120), 10 if small else 13, "ra"))
                 if not self.single and self.zoom is None:
                     cv2.rectangle(canvas, (x, y), (x + cw - 1, y + ch - 1), (70, 70, 70), 1)
             for url in list(self.readers):
@@ -423,7 +1126,10 @@ def make_live_grid(tk):
                 d = ImageDraw.Draw(img)
                 for tx, ty, s, col, size, anchor in texts:
                     f = get_font(size)
-                    if anchor == "la":
+                    if anchor in ("la", "ra"):
+                        if s.startswith("🔍 "):
+                            self._draw_zoom_label(d, img, tx, ty, s, col, size)
+                            continue
                         bb = d.textbbox((tx, ty), s, font=f, anchor=anchor)
                         d.rectangle((bb[0] - 3, bb[1] - 2, bb[2] + 3, bb[3] + 2), fill=(0, 0, 0))
                     d.text((tx, ty), s, fill=col, font=f, anchor=anchor)
@@ -433,6 +1139,22 @@ def make_live_grid(tk):
                 self.photo = ImageTk.PhotoImage(img)
                 self.label.configure(image=self.photo)
 
+        def _draw_zoom_label(self, d, img, tx, ty, s, col, size):
+            """Kính lúp (font emoji) + chữ, canh phải tại (tx, ty)."""
+            body = s[2:]
+            f = get_font(size)
+            fe = get_font(size, emoji=True)
+            bb = d.textbbox((0, 0), body, font=f, anchor="la")
+            tw = bb[2] - bb[0]
+            iw = size + 4
+            x0 = tx - tw - iw
+            d.rectangle((x0 - 4, ty - 2, tx + 3, ty + size + 6), fill=(0, 0, 0))
+            try:
+                d.text((x0, ty), "🔍", font=fe, embedded_color=True, anchor="la")
+            except Exception:
+                d.text((x0, ty), "Z", font=f, fill=col, anchor="la")
+            d.text((tx, ty), body, fill=col, font=f, anchor="ra")
+
         def frames_ok(self, max_age=3.0):
             """Số ô đang có hình (dùng cho selftest)."""
             now = time.time()
@@ -440,6 +1162,7 @@ def make_live_grid(tk):
 
         def close(self):
             self.running = False
+            self.restore_optical()
             self._release_all()
 
     return LiveGrid

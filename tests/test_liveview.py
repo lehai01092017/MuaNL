@@ -57,3 +57,116 @@ def test_place_rect_missing_monitor():
 def test_monitors_real():
     mons = L.monitors()
     assert mons and any(m["primary"] for m in mons)
+
+
+# ---------------------------------------------------------------- v2.1: zoom, F11, màn hình, tiêu đề
+def test_zoom_at_keeps_point_under_cursor():
+    st = L.new_zoom()
+    cw, ch, mx, my = 640, 360, 412, 101
+    before = L.source_point(st, mx, my, cw, ch)
+    for _ in range(3):
+        L.zoom_at(st, mx, my, L.ZOOM_STEP, cw, ch)
+    assert abs(st["z"] - 1.25 ** 3) < 1e-9                       # ≈ ×1,95
+    after = L.source_point(st, mx, my, cw, ch)
+    assert abs((after[0] - before[0]) * cw) <= 2 and abs((after[1] - before[1]) * ch) <= 2
+
+
+def test_zoom_letterbox_and_limits():
+    st = L.new_zoom()
+    for _ in range(40):
+        L.zoom_at(st, 100, 100, 1.25, 800, 800, aspect=16 / 9)    # ô vuông, ảnh 16:9 có viền
+    assert st["z"] == L.ZOOM_MAX
+    L.zoom_at(st, 0, 0, 0.001, 800, 800)
+    assert st["z"] == 1.0 and st["cx"] == 0.5 and st["cy"] == 0.5
+
+
+def test_pan_and_crop_inside_frame():
+    st = {"z": 4.0, "cx": 0.5, "cy": 0.5}
+    L.pan(st, 10000, 10000, 640, 360)                             # kéo rất xa -> dừng ở mép
+    x, y, w, h = L.crop_rect(st, 1920, 1080)
+    assert (x, y) == (0, 0) and (w, h) == (480, 270)
+    st = {"z": 50, "cx": 2, "cy": -1}
+    x, y, w, h = L.crop_rect(st, 1920, 1080)
+    assert w == 96 and h == 54 and 0 <= x <= 1920 - w and 0 <= y <= 1080 - h
+
+
+def test_zoom_plan_optical_then_digital_and_back():
+    assert L.zoom_plan({"z": 1, "optical": True, "maxed": False}, 3) == [("optical", 3)]
+    assert L.zoom_plan({"z": 1, "optical": True, "maxed": True}, 2) == [("digital", 1.5625)]
+    p = L.zoom_plan({"z": 5, "optical": True, "maxed": True}, -10)
+    assert p[0][0] == "digital" and abs(5 * p[0][1] - 1) < 1e-9 and p[1][0] == "optical" and p[1][1] < 0
+    assert L.zoom_plan({"z": 1, "optical": False}, 50) == [("digital", 20.0)]          # dừng đúng ×20
+    assert L.zoom_plan({"z": 20, "optical": False}, 1) == []
+    assert L.zoom_plan({"z": 1, "optical": True, "digital": False, "maxed": True}, 2) == []   # Ctrl: chỉ quang
+    assert L.zoom_plan({"z": 3, "optical": False, "zmax": 4}, 5)[0][1] * 3 <= 4 + 1e-9
+
+
+def test_optical_maxed():
+    assert L.optical_maxed([0.5, 0.995])
+    assert not L.optical_maxed([0.5, 0.6])
+    assert L.optical_maxed([0.7, 0.7, 0.7])                      # 2 lần không đổi
+    import numpy as np
+    a = np.zeros((18, 32), np.uint8)
+    assert L.optical_maxed([a, a.copy(), a.copy()]) and not L.optical_maxed([a, a + 50, a + 100])
+
+
+def test_zoom_label():
+    assert L.zoom_label(1.0) == ""
+    assert L.zoom_label(6.25) == "🔍 Số ×6,2" or L.zoom_label(6.25) == "🔍 Số ×6,3"
+    assert L.zoom_label(4.0, 1.0, True, False, True) == "🔍 Quang tối đa · Số ×4,0"
+    assert L.zoom_label(1.0, 0.35, False, True, True) == "🔍 Quang 35%…"
+
+
+class _W:
+    def __init__(self, top, from_f11=False, full=False):
+        self.top, self.from_f11, self.full = top, from_f11, full
+
+
+def test_f11_and_esc_targets():
+    main, t1, t2 = object(), object(), object()
+    w1, w2 = _W(t1), _W(t2, from_f11=True, full=True)
+    assert L.f11_target(main, main, [w1]) == ("open_f11", None)
+    assert L.f11_target(main, main, [w1, w2]) == ("close", w2)        # không mở cái thứ hai
+    assert L.f11_target(t1, main, [w1, w2]) == ("toggle", w1)         # cửa sổ tách: chỉ chính nó
+    assert L.f11_target(t2, main, [w1, w2]) == ("close", w2)
+    assert L.esc_target(t2, main, [w1, w2]) == ("close", w2)
+    assert L.esc_target(t1, main, [w1]) == ("none", None)
+    w1.full = True
+    assert L.esc_target(t1, main, [w1]) == ("exit_full", w1)
+    assert L.esc_target(main, main, [w1]) == ("none", None)
+
+
+def test_fake_monitors_and_choose(monkeypatch):
+    monkeypatch.setenv("QC_FAKE_MONITORS", "0,0,1920,1080;1920,0,1920,1080;-1280,0,1280,1024")
+    mons = L.monitors()
+    assert [m["name"] for m in L.ordered(mons)] == ["\\\\.\\DISPLAY1", "\\\\.\\DISPLAY3", "\\\\.\\DISPLAY2"]
+    assert L.monitor_label(mons[0], mons) == "Màn hình 1 (chính) 1920×1080"
+    assert L.choose_monitor(mons, {"\\\\.\\DISPLAY1"})["name"] == "\\\\.\\DISPLAY3"
+    assert L.choose_monitor(mons, {"\\\\.\\DISPLAY1", "\\\\.\\DISPLAY3"})["name"] == "\\\\.\\DISPLAY2"
+    assert L.choose_monitor(mons, {m["name"] for m in mons})["name"] == "\\\\.\\DISPLAY3"   # hết chỗ: màn phụ
+    m2 = mons[1]
+    assert L.monitor_of([2500, 100, 800, 600], mons) == m2["name"]
+    assert m2["rect"] == [1920, 0, 1920, 1080]                    # vùng toàn màn hình 2
+
+
+def test_rel_rect_roundtrip_and_resolution_change():
+    m = {"name": "D2", "rect": [1920, 0, 1920, 1080], "work": [1920, 0, 1920, 1040], "primary": False}
+    rel = L.rel_rect([2112, 108, 960, 540], m)
+    assert L.abs_rect(rel, m) == [2112, 108, 960, 540]
+    m4k = {"name": "D2", "rect": [1920, 0, 3840, 2160], "work": [1920, 0, 3840, 2120], "primary": False}
+    assert L.abs_rect(rel, m4k) == [2304, 216, 1920, 1080]        # đổi độ phân giải vẫn đúng chỗ
+    rect, same = L.place_rect([2112, 108, 960, 540], "D2", [m4k], rel=rel)
+    assert same and rect == [2304, 216, 1920, 1080]
+
+
+def test_window_title():
+    assert L.window_title("A", False, 2, 16) == "Live view – A – Màn hình 2 – 16 ô"
+    assert L.window_title("", True, 1, 4) == "Live view – (chưa lưu)* – Màn hình 1 – 4 ô"
+
+
+def test_layout_keeps_zoom_and_rel():
+    d = {"name": "A", "windows": [{"embedded": True, "grid": 4, "cells": [{"ip": "1.1.1.1", "zoom": {"z": 3, "cx": .4, "cy": .5}}]},
+                                  {"monitor": "D2", "rect": [1, 2, 3, 4], "rel": [.1, .1, .5, .5], "grid": 16, "cells": []}]}
+    n = L.normalize_layout(d)
+    assert n["name"] == "A" and n["windows"][0]["cells"][0]["zoom"]["z"] == 3 and n["windows"][1]["rel"] == [.1, .1, .5, .5]
+    assert L.clean_cells([{"ip": "x", "zoom": {"z": 1}}], 1)[0] == {"ip": "x", "stream": "auto"}

@@ -307,40 +307,112 @@ class Runner:
     def step_12_live_64(self):
         yield from self._live(64)
 
-    def step_13_tach_cua_so(self):
-        t = self.app.tabs["live"]
-        t.set_grid(4)
-        w = t.detach(4, [{"ip": m.host} for m in self.mocks[:4]], [60, 60, 900, 560])
+    def _top(self, w):
         self.extra_windows.append(w.top)
         w.top.attributes("-topmost", True)
-        yield from self.wait_until(lambda: w.grid.frames_ok() >= 4, timeout=20, msg="cửa sổ tách không có hình")
-        expect(len(t.windows) == 1, "chưa có cửa sổ tách")
+
+    def step_13_tach_giu_bo_cuc(self):
+        t = self.app.tabs["live"]
+        t.set_grid(16)
+        for i, m in enumerate(self.mocks):
+            t.grid.assign(i, m.host)
+        t.save_layout_as("Bố cục A")
+        w = t.detach_current()
+        self._top(w)
+        yield from self.wait_until(lambda: w.grid.frames_ok() >= len(self.mocks), timeout=20,
+                                   msg="cửa sổ tách không có hình")
+        expect(w.grid.grid == 16, f"cửa sổ tách {w.grid.grid} ô, phải 16")
+        expect([c["ip"] if c else None for c in w.grid.cells[:len(self.mocks)]] == [m.host for m in self.mocks],
+               "cửa sổ tách không giữ camera của bố cục")
+        expect("Bố cục A" in w.top.title(), "tiêu đề cửa sổ tách thiếu tên bố cục: " + w.top.title())
         self.shot_window = w.top
         yield 0.5
 
-    def step_14_luu_nap_bo_cuc(self):
+    def step_14_f11_cua_so_tach(self):
         t = self.app.tabs["live"]
+        w = t.windows[-1]
+        n = len(t.windows)
+        w.top.focus_force()
+        yield 0.2
+        w.top.event_generate("<F11>")
+        yield 0.8
+        expect(len(t.windows) == n, "F11 ở cửa sổ tách không được mở thêm cửa sổ")
+        expect(w.full, "F11 không bật toàn màn hình cửa sổ tách")
+        from qc_liveview import window_rect
+        mon = w.monitor()
+        expect(window_rect(w.top) == mon["rect"], f"toàn màn hình sai vùng: {window_rect(w.top)} ≠ {mon['rect']}")
+        self.shot_window = w.top
+        yield 0.3
+
+    def step_15_f11_tab_chinh(self):
+        t = self.app.tabs["live"]
+        w = t.windows[-1]
+        w.top.focus_force()
+        yield 0.2
+        w.top.event_generate("<Escape>")
+        yield 0.4
+        expect(not w.full and w in t.windows, "Esc ở cửa sổ tách chỉ được thoát toàn màn hình")
+        w.close()
+        self.select_tab(t.frame)
+        self.root.focus_force()
+        yield 0.3
+        self.root.event_generate("<F11>")
+        yield 0.8
+        f = next((x for x in t.windows if x.from_f11), None)
+        expect(f is not None and f.full, "F11 ở tab không mở cửa sổ toàn màn hình")
+        expect("Bố cục A" in f.top.title(), "cửa sổ F11 không mang tên bố cục")
+        expect(f.grid.to_dict()["cells"][:5] == t.grid.to_dict()["cells"][:5], "cửa sổ F11 sai lưới/camera")
+        self._top(f)
+        yield from self.wait_until(lambda: f.grid.frames_ok() >= len(self.mocks), timeout=20, msg="F11 không có hình")
+        self.shot_window = f.top
+        yield 0.3
+
+    def step_16_zoom_so(self):
+        t = self.app.tabs["live"]
+        f = next((x for x in t.windows if x.from_f11), None)
+        if f:
+            f.top.focus_force()
+            f.top.event_generate("<Escape>")             # Esc ở cửa sổ F11: đóng hẳn
+            yield 0.5
+            expect(f not in t.windows, "Esc không đóng cửa sổ F11")
+        t.set_grid(4)
+        g = t.grid
+        x0, y0, cw, ch = g.rect_of(0)
+        for _ in range(3):
+            g.wheel(0, 1, int(cw * 0.6), int(ch * 0.4))
+            yield 0.1
+        yield 0.3
+        z = (g.cells[0].get("zoom") or {}).get("z", 1)
+        expect(abs(z - 1.953125) < 1e-6, f"zoom số {z}")
+        yield from self.wait_until(lambda: g.frames_ok() >= 4, timeout=15, msg="lưới zoom không có hình")
+        yield 0.5
+
+    def step_17_luu_nap_bo_cuc(self):
+        t = self.app.tabs["live"]
+        g = t.grid
+        g.reset_zoom(0)
         t.set_grid(8)
         for i, m in enumerate(self.mocks):
             t.grid.assign(i, m.host, stream="main" if i == 0 else None)
+        w = t.detach_current()
+        w.grid.set_grid(4)
+        self._top(w)
         t.save_layout_as("Selftest")
-        expect("Selftest" in t.layouts(), "chưa lưu được bố cục")
         saved = t.layouts()["Selftest"]
-        expect(len(saved["windows"]) == 2 and saved["windows"][1]["grid"] == 4, "bố cục thiếu cửa sổ tách")
+        expect(len(saved["windows"]) == 2 and saved["windows"][1]["grid"] == 4 and saved["windows"][1].get("rel"),
+               "bố cục thiếu cửa sổ tách / vị trí tương đối")
         t.set_grid(1)
         t.grid.assign(0, None)
-        for w in list(t.windows):
-            w.close()
+        for x in list(t.windows):
+            x.close()
         yield 0.3
         t.load_layout("Selftest")
         yield from self.wait_until(lambda: t.grid.frames_ok() >= len(self.mocks), timeout=20,
                                    msg="nạp bố cục không có hình")
         expect(t.grid.grid == 8 and t.grid.cells[0]["stream"] == "main", "nạp bố cục sai lưới/luồng")
         expect(len(t.windows) == 1 and t.windows[0].grid.grid == 4, "nạp bố cục không mở lại cửa sổ tách")
-        for w in t.windows:
-            self.extra_windows.append(w.top)
-        from qc_liveview import place_rect
-        rect, same = place_rect([5000, 5000, 800, 600], "\\\\.\\DISPLAY_KHONG_CO", [
-            {"name": "\\\\.\\DISPLAY1", "rect": [0, 0, 1920, 1080], "work": [0, 0, 1920, 1040], "primary": True}])
-        expect(not same and rect[0] >= 0 and rect[1] >= 0, "màn hình không còn phải đưa về màn hình chính")
+        expect(t.windows[0].monitor()["name"] == saved["windows"][1]["monitor"], "cửa sổ tách mở sai màn hình")
+        expect("Selftest" in t.windows[0].top.title() and not t.dirty, "tiêu đề sau khi nạp: " + t.windows[0].top.title())
+        for x in t.windows:
+            self._top(x)
         yield 0.5

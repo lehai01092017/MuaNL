@@ -13,6 +13,7 @@ import hashlib
 import os
 import re
 import threading
+import time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -32,8 +33,14 @@ def envelope(body):
 
 class MockCamera:
     def __init__(self, host="127.0.0.1", port=0, kind="motor", ptz=False, maker=None, model=None,
-                 user="admin", password="test123", main_uri="", sub_uri="", snapshot=b"", mac="00:11:22:33:44:55"):
+                 user="admin", password="test123", main_uri="", sub_uri="", snapshot=b"", mac="00:11:22:33:44:55",
+                 zoom=False, zoom_pos=0.0, no_position=False, no_relative=False):
+        """ptz=True: xoay + zoom. zoom=True: chỉ zoom (ống kính motor khai báo PTZ không có PanTilt).
+        no_position: GetStatus không trả vị trí zoom. no_relative: không có RelativeMove zoom."""
         self.host, self.port, self.kind, self.has_ptz = host, port, kind, ptz
+        self.zoom_only = zoom and not ptz
+        self.no_position, self.no_relative = no_position, no_relative
+        self._zv, self._zt = 0.0, 0.0           # vận tốc zoom liên tục và thời điểm bắt đầu
         self.maker = maker or {"dahua": "Honeywell", "vivotek": "VIVOTEK"}.get(kind, "MockVision")
         self.model = model or {"dahua": "HED2PER3", "vivotek": "FD9383-HV", "fixed": "FIX-1"}.get(kind, "MOTOR-1")
         self.user, self.password = user, password
@@ -49,7 +56,7 @@ class MockCamera:
         if kind == "fixed":                       # camera rẻ: không có IrCut, không WDR
             for k in ("IrCutFilter", "WDR.Mode", "WDR.Level"):
                 self.imaging.pop(k)
-        self.ptz_pos = {"pan": 0.0, "tilt": 0.0, "zoom": 0.0}
+        self.ptz_pos = {"pan": 0.0, "tilt": 0.0, "zoom": float(zoom_pos)}
         self.presets = {"1": ("Cổng chính", 0.1, 0.0, 0.0), "2": ("Bãi xe", -0.4, 0.1, 0.2)}
         self.server = None
 
@@ -90,6 +97,13 @@ class MockCamera:
         """Dict thông tin cho CameraStore (như enrich trả về)."""
         return O.enrich(self.host, self.port, self.user, self.password, web_port=self.port, timeout=3)
 
+    def _settle(self):
+        """Cộng dồn zoom liên tục (vận tốc × thời gian, 1.0/giây ở vận tốc 1) – gọi khi đang giữ lock."""
+        if self._zv:
+            now = time.time()
+            self.ptz_pos["zoom"] = min(1.0, max(0.0, self.ptz_pos["zoom"] + self._zv * (now - self._zt)))
+            self._zt = now
+
     # --- kiểm tra WS-Security ---
     def check_auth(self, xml):
         user = O.tag(xml, "Username")
@@ -123,14 +137,15 @@ class MockCamera:
                     f"</tds:GetNetworkInterfacesResponse>")
         if action == "GetServices":
             svc = [(O.NS_DEVICE, "device_service"), (O.NS_MEDIA, "media"), (O.NS_IMAGING, "imaging")]
-            if self.has_ptz:
+            if self.has_ptz or self.zoom_only:
                 svc.append((O.NS_PTZ, "ptz"))
             items = "".join(f"<tds:Service><tds:Namespace>{ns}</tds:Namespace><tds:XAddr>{self.base}/onvif/{p}"
                             f"</tds:XAddr><tds:Version><tt:Major>2</tt:Major><tt:Minor>0</tt:Minor></tds:Version>"
                             f"</tds:Service>" for ns, p in svc)
             return f"<tds:GetServicesResponse>{items}</tds:GetServicesResponse>"
         if action == "GetProfiles":
-            ptz = '<tt:PTZConfiguration token="ptz0"><tt:Name>PTZ</tt:Name></tt:PTZConfiguration>' if self.has_ptz else ""
+            ptz = ('<tt:PTZConfiguration token="ptz0"><tt:Name>PTZ</tt:Name></tt:PTZConfiguration>'
+                   if self.has_ptz or self.zoom_only else "")
             def prof(tok, w, h):
                 return (f'<trt:Profiles token="{tok}" fixed="true"><tt:Name>{tok}</tt:Name>'
                         f'<tt:VideoSourceConfiguration token="vsc0"><tt:SourceToken>vs0</tt:SourceToken>'
@@ -187,15 +202,40 @@ class MockCamera:
         if action == "Stop" and O.find(root, "VideoSourceToken") is not None:
             return "<timg:StopResponse/>"
         # ---- PTZ ----
-        if not self.has_ptz:
+        if not (self.has_ptz or self.zoom_only):
             return None, ("Sender", "ActionNotSupported", f"{action} not supported")
+        if action == "GetNodes":
+            sp = ""
+            if self.has_ptz:
+                sp += ("<tt:AbsolutePanTiltPositionSpace/><tt:RelativePanTiltTranslationSpace/>"
+                       "<tt:ContinuousPanTiltVelocitySpace/>")
+            sp += "<tt:AbsoluteZoomPositionSpace/><tt:ContinuousZoomVelocitySpace/>"
+            if not self.no_relative:
+                sp += "<tt:RelativeZoomTranslationSpace/>"
+            return (f'<tptz:GetNodesResponse><tptz:PTZNode token="n0"><tt:Name>N</tt:Name>'
+                    f"<tt:SupportedPTZSpaces>{sp}</tt:SupportedPTZSpaces></tptz:PTZNode></tptz:GetNodesResponse>")
         if action == "ContinuousMove":
+            pt, z = O.find(root, "PanTilt"), O.find(root, "Zoom")
+            if pt is not None and self.zoom_only:
+                return None, ("Sender", "InvalidArgVal", "no pan/tilt")
+            with self.lock:
+                self._settle()
+                self._zv = float(z.get("x", 0)) if z is not None else 0.0
+                self._zt = time.time()
             return "<tptz:ContinuousMoveResponse/>"
         if action == "Stop":
+            with self.lock:
+                self._settle()
+                self._zv = 0.0
             return "<tptz:StopResponse/>"
         if action in ("RelativeMove", "AbsoluteMove"):
             pt, z = O.find(root, "PanTilt"), O.find(root, "Zoom")
+            if pt is not None and self.zoom_only:
+                return None, ("Sender", "InvalidArgVal", "no pan/tilt")
+            if action == "RelativeMove" and z is not None and self.no_relative:
+                return None, ("Sender", "InvalidArgVal", "no relative zoom")
             with self.lock:
+                self._settle()
                 if pt is not None:
                     px, py = float(pt.get("x", 0)), float(pt.get("y", 0))
                     if action == "RelativeMove":
@@ -203,12 +243,19 @@ class MockCamera:
                     self.ptz_pos["pan"], self.ptz_pos["tilt"] = px, py
                 if z is not None:
                     zx = float(z.get("x", 0))
-                    self.ptz_pos["zoom"] = self.ptz_pos["zoom"] + zx if action == "RelativeMove" else zx
+                    zz = self.ptz_pos["zoom"] + zx if action == "RelativeMove" else zx
+                    self.ptz_pos["zoom"] = min(1.0, max(0.0, zz))
             return f"<tptz:{action}Response/>"
         if action == "GetStatus":
-            p = self.ptz_pos
-            return (f'<tptz:GetStatusResponse><tptz:PTZStatus><tt:Position><tt:PanTilt x="{p["pan"]}" y="{p["tilt"]}"/>'
-                    f'<tt:Zoom x="{p["zoom"]}"/></tt:Position><tt:MoveStatus><tt:PanTilt>IDLE</tt:PanTilt></tt:MoveStatus>'
+            with self.lock:
+                self._settle()
+                p = dict(self.ptz_pos)
+            if self.no_position:
+                return ("<tptz:GetStatusResponse><tptz:PTZStatus><tt:MoveStatus><tt:Zoom>IDLE</tt:Zoom></tt:MoveStatus>"
+                        "</tptz:PTZStatus></tptz:GetStatusResponse>")
+            ptxt = "" if self.zoom_only else f'<tt:PanTilt x="{p["pan"]}" y="{p["tilt"]}"/>'
+            return (f'<tptz:GetStatusResponse><tptz:PTZStatus><tt:Position>{ptxt}'
+                    f'<tt:Zoom x="{round(p["zoom"], 4)}"/></tt:Position><tt:MoveStatus><tt:PanTilt>IDLE</tt:PanTilt></tt:MoveStatus>'
                     f"</tptz:PTZStatus></tptz:GetStatusResponse>")
         if action == "GetPresets":
             with self.lock:

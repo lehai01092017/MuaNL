@@ -97,7 +97,8 @@ def unprotect(s):
 # ---------------------------------------------------------------- danh sách camera dùng chung
 CAM_FIELDS = ("ip", "port", "web_port", "user", "maker", "model", "firmware", "serial",
               "xaddr", "main_token", "sub_token", "main_uri", "sub_uri", "snapshot_uri",
-              "main_res", "sub_res", "vs_token", "imaging", "focus", "ptz", "manual", "fisheye")
+              "main_res", "sub_res", "vs_token", "imaging", "focus", "ptz", "manual", "fisheye",
+              "optical_zoom", "zoom_via", "zoom_caps")
 
 
 class CameraStore:

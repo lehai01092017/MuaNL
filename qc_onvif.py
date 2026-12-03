@@ -553,16 +553,33 @@ class Camera:
         self.call("ptz", f'<Stop xmlns="{NS_PTZ}"><ProfileToken>{escape(profile)}</ProfileToken>'
                          f"<PanTilt>{fmt(pantilt)}</PanTilt><Zoom>{fmt(zoom)}</Zoom></Stop>")
 
-    def ptz_relative(self, profile, pan=0.0, tilt=0.0, zoom=0.0):
+    def ptz_relative(self, profile, pan=None, tilt=None, zoom=None):
+        """Chỉ gửi trục được cho (camera chỉ có zoom sẽ từ chối PanTilt)."""
+        tr = ""
+        if pan is not None or tilt is not None:
+            tr += f'<tt:PanTilt x="{fmt(pan or 0)}" y="{fmt(tilt or 0)}"/>'
+        if zoom is not None:
+            tr += f'<tt:Zoom x="{fmt(zoom)}"/>'
         self.call("ptz", f'<RelativeMove xmlns="{NS_PTZ}" xmlns:tt="{NS_TT}"><ProfileToken>{escape(profile)}'
-                         f'</ProfileToken><Translation><tt:PanTilt x="{fmt(pan)}" y="{fmt(tilt)}"/>'
-                         f'<tt:Zoom x="{fmt(zoom)}"/></Translation></RelativeMove>')
+                         f"</ProfileToken><Translation>{tr}</Translation></RelativeMove>")
 
-    def ptz_absolute(self, profile, pan, tilt, zoom=None):
-        z = f'<tt:Zoom x="{fmt(zoom)}"/>' if zoom is not None else ""
+    def ptz_absolute(self, profile, pan=None, tilt=None, zoom=None):
+        pos = ""
+        if pan is not None and tilt is not None:
+            pos += f'<tt:PanTilt x="{fmt(pan)}" y="{fmt(tilt)}"/>'
+        if zoom is not None:
+            pos += f'<tt:Zoom x="{fmt(zoom)}"/>'
         self.call("ptz", f'<AbsoluteMove xmlns="{NS_PTZ}" xmlns:tt="{NS_TT}"><ProfileToken>{escape(profile)}'
-                         f'</ProfileToken><Position><tt:PanTilt x="{fmt(pan)}" y="{fmt(tilt)}"/>{z}'
-                         f"</Position></AbsoluteMove>")
+                         f"</ProfileToken><Position>{pos}</Position></AbsoluteMove>")
+
+    def ptz_spaces(self):
+        """Không gian PTZ camera khai báo (GetNodes): {"pantilt": bool, "zoom_abs", "zoom_rel", "zoom_cont"}."""
+        r = parse_xml(self.call("ptz", f'<GetNodes xmlns="{NS_PTZ}"/>'))
+        names = {_ln(e.tag) for sp in findall(r, "SupportedPTZSpaces") for e in sp}
+        return {"pantilt": any("PanTilt" in n for n in names),
+                "zoom_abs": "AbsoluteZoomPositionSpace" in names,
+                "zoom_rel": "RelativeZoomTranslationSpace" in names,
+                "zoom_cont": "ContinuousZoomVelocitySpace" in names}
 
     def ptz_status(self, profile):
         r = parse_xml(self.call("ptz", f'<GetStatus xmlns="{NS_PTZ}"><ProfileToken>{escape(profile)}</ProfileToken></GetStatus>'))
@@ -768,7 +785,19 @@ def enrich(ip, port, user, password, web_port=None, timeout=4):
         except Exception:
             pass
         vs = main["vs_token"]
-        info["ptz"] = bool(cam.services.get("ptz")) and any(p["ptz"] for p in profs)
+        has_ptz_cfg = bool(cam.services.get("ptz")) and any(p["ptz"] for p in profs)
+        info["ptz"] = has_ptz_cfg
+        if has_ptz_cfg:
+            try:
+                sp = cam.ptz_spaces()
+                info["ptz"] = sp["pantilt"]           # chỉ hiện bàn phím PTZ khi camera xoay được
+                if sp["zoom_abs"] or sp["zoom_rel"] or sp["zoom_cont"]:
+                    info.update(optical_zoom=True, zoom_via="onvif_ptz",
+                                zoom_caps={"abs": sp["zoom_abs"], "rel": sp["zoom_rel"], "cont": sp["zoom_cont"]})
+            except AuthError:
+                raise
+            except Exception:
+                pass
     if not info.get("main_uri"):
         key = _maker_key(cam)
         if key in DEFAULT_RTSP:
@@ -795,5 +824,143 @@ def enrich(ip, port, user, password, web_port=None, timeout=4):
                 pass
     info["focus"] = focus
     info.setdefault("ptz", False)
+    if not info.get("optical_zoom"):
+        via = detect_cgi_zoom(cam)
+        info.update(optical_zoom=bool(via), zoom_via=via or "", zoom_caps={})
     info["xaddr"] = dict(cam.services)
     return info
+
+
+# ---------------------------------------------------------------- zoom quang (ống kính motor / PTZ)
+CGI_ZOOM = {
+    # kiểm chứng trên thiết bị thật trước khi tin (xem CHANGELOG): lệnh sai thì camera ghi "không zoom quang qua CGI"
+    "dahua": {"caps": "/cgi-bin/devVideoInput.cgi?action=getCaps",
+              "status": "/cgi-bin/devVideoInput.cgi?action=getFocusStatus",
+              "move": "/cgi-bin/devVideoInput.cgi?action=adjustFocusContinuously&focus=0&zoom={v}",
+              "goto": "/cgi-bin/devVideoInput.cgi?action=adjustFocus&focus={f}&zoom={z}"},
+    "vivotek": {"caps": "/cgi-bin/admin/getparam.cgi?capability_image_c0_remotefocus",
+                "move": "/cgi-bin/admin/remotefocus.cgi?function=zoom&direction={d}&position=5"},
+}
+
+
+def detect_cgi_zoom(cam):
+    """Ống kính motor không khai báo PTZ: thử CGI của hãng. Trả về "dahua_cgi" | "vivotek_cgi" | ""."""
+    key = _maker_key(cam)
+    spec = CGI_ZOOM.get(key)
+    if not spec:
+        return ""
+    try:
+        status, body = cam.http_get(spec["caps"], timeout=3)
+    except Exception:
+        return ""
+    t = body.decode("utf-8", errors="ignore")
+    if status != 200:
+        return ""
+    if key == "dahua" and re.search(r"Zoom\w*\s*=\s*(true|1)", t, re.I):
+        return "dahua_cgi"
+    if key == "vivotek" and re.search(r"remotefocus\s*=\s*'?[1-9]", t, re.I):
+        return "vivotek_cgi"
+    return ""
+
+
+def parse_kv(text_):
+    """Dòng 'a.b.c=giá trị' của CGI Dahua -> dict."""
+    out = {}
+    for line in text_.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+class OpticalZoom:
+    """Điều khiển zoom quang một camera. step(n): n nấc (+ = tele, - = wide). position(): 0..1 hoặc None."""
+
+    STEP = 0.05          # RelativeMove mỗi nấc
+    PULSE = 0.2          # ContinuousMove mỗi nấc (giây)
+    SPEED = 0.5
+
+    def __init__(self, cam, info):
+        self.cam, self.info = cam, info
+        self.via = info.get("zoom_via") or ""
+        self.caps = info.get("zoom_caps") or {}
+        self.profile = info.get("main_token") or ""
+        self.zoom_time = 0.0       # tổng thời gian zoom liên tục (dùng để trả lại khi không có lệnh tuyệt đối)
+
+    @property
+    def available(self):
+        return bool(self.info.get("optical_zoom") and self.via)
+
+    def position(self):
+        try:
+            if self.via == "onvif_ptz":
+                return self.cam.ptz_status(self.profile).get("zoom")
+            if self.via == "dahua_cgi":
+                st, body = self.cam.http_get(CGI_ZOOM["dahua"]["status"], timeout=3)
+                kv = parse_kv(body.decode("utf-8", errors="ignore"))
+                z = next((v for k, v in kv.items() if k.lower().endswith("zoom")), None)
+                return float(z) if z is not None else None
+        except Exception:
+            return None
+        return None
+
+    def focus_value(self):
+        if self.via == "dahua_cgi":
+            try:
+                st, body = self.cam.http_get(CGI_ZOOM["dahua"]["status"], timeout=3)
+                kv = parse_kv(body.decode("utf-8", errors="ignore"))
+                f = next((v for k, v in kv.items() if k.lower().endswith("focus")), None)
+                return float(f) if f is not None else None
+            except Exception:
+                return None
+        return None
+
+    def can_goto(self):
+        return (self.via == "onvif_ptz" and self.caps.get("abs")) or self.via == "dahua_cgi"
+
+    def _pulse(self, direction, seconds):
+        v = self.SPEED * (1 if direction > 0 else -1)
+        if self.via == "onvif_ptz":
+            self.cam.ptz_continuous(self.profile, zoom=v)
+            time.sleep(seconds)
+            self.cam.ptz_stop(self.profile, pantilt=False, zoom=True)
+        elif self.via == "dahua_cgi":
+            self.cam.http_get(CGI_ZOOM["dahua"]["move"].format(v=fmt(v)))
+            time.sleep(seconds)
+            self.cam.http_get(CGI_ZOOM["dahua"]["move"].format(v=0))
+        elif self.via == "vivotek_cgi":
+            d = "tele" if direction > 0 else "wide"
+            for _ in range(max(1, round(seconds / self.PULSE))):
+                self.cam.http_get(CGI_ZOOM["vivotek"]["move"].format(d=d))
+        self.zoom_time += seconds * (1 if direction > 0 else -1)
+
+    def step(self, n):
+        if not n:
+            return
+        if self.via == "onvif_ptz" and self.caps.get("rel"):
+            self.cam.ptz_relative(self.profile, zoom=self.STEP * n)
+        else:
+            self._pulse(n, self.PULSE * abs(n))
+
+    def stop(self):
+        if self.via == "onvif_ptz":
+            self.cam.ptz_stop(self.profile, pantilt=False, zoom=True)
+        elif self.via == "dahua_cgi":
+            self.cam.http_get(CGI_ZOOM["dahua"]["move"].format(v=0))
+
+    def goto(self, zoom, focus=None):
+        if self.via == "onvif_ptz" and self.caps.get("abs"):
+            self.cam.ptz_absolute(self.profile, zoom=zoom)
+            return True
+        if self.via == "dahua_cgi":
+            f = focus if focus is not None else (self.focus_value() or 0)
+            self.cam.http_get(CGI_ZOOM["dahua"]["goto"].format(f=fmt(f), z=fmt(zoom)))
+            return True
+        return False
+
+    def undo_by_time(self):
+        """Không có lệnh tuyệt đối: zoom ngược đúng tổng thời gian đã zoom."""
+        t = self.zoom_time
+        if abs(t) > 0.01:
+            self._pulse(-1 if t > 0 else 1, abs(t))
+        self.zoom_time = 0.0

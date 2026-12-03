@@ -58,6 +58,40 @@ class App:
         self.tabs = {}
         self.fisheye = dict(cfg.get("fisheye") or {})     # {ip: cấu hình mắt cá}
         self.status_cb = []
+        self.optical = {}                                  # {ip: OpticalController} – zoom quang
+        self.v_keep_optical = tk.BooleanVar(value=False)   # "Giữ zoom quang khi thoát" (mặc định tắt)
+
+    # --- zoom quang ---
+    def keep_optical(self):
+        return bool(self.v_keep_optical.get())
+
+    def optical_ctl(self, ip, grid=None):
+        """Bộ điều khiển zoom quang của camera (tạo khi cần). None nếu camera không có zoom quang."""
+        info = self.store.get(ip)
+        if not info or not info.get("optical_zoom"):
+            return None
+        ctl = self.optical.get(ip)
+        if ctl is None:
+            from qc_liveview import OpticalController
+            sig = (lambda g=grid, ip=ip: next((g.signature(i) for i in range(64)
+                                              if g.cells[i] and g.cells[i]["ip"] == ip), None)) if grid else None
+            ctl = OpticalController(info, backup_dir(), sig_fn=sig)
+            self.optical[ip] = ctl
+        return ctl
+
+    def restore_all_optical(self, timeout=12.0):
+        """Đóng app: trả mọi ống kính đã zoom về vị trí ban đầu (chờ xong, tối đa `timeout` giây)."""
+        import threading
+        if self.keep_optical():
+            return
+        evs = []
+        for ctl in self.optical.values():
+            if ctl.moved:
+                ev = threading.Event()
+                ctl.restore(on_done=lambda how, ev=ev: ev.set())
+                evs.append(ev)
+        for ev in evs:
+            ev.wait(timeout)
 
     # --- tab ---
     def build_tabs(self):
@@ -145,6 +179,11 @@ class App:
         save_settings({"fisheye": self.fisheye})
 
     def close(self):
+        self.restore_all_optical()
+        for ctl in self.optical.values():
+            ctl.close()                               # dừng thread lệnh zoom quang
+            ctl.sig_fn = None
+        self.optical.clear()
         for t in self.tabs.values():
             try:
                 t.close()
@@ -991,95 +1030,212 @@ class ViewTab:
 
 # ================================================================ TAB "LIVE VIEW"
 class DetachedWindow:
-    """Cửa sổ Live view tách riêng: kéo sang màn hình khác, F11 = toàn màn hình trên màn hình đang đứng."""
+    """Cửa sổ Live view tách riêng. Giữ đúng lưới/camera/zoom được giao, đặt trên màn hình chỉ định,
+    F11 = toàn màn hình CHÍNH cửa sổ này trên màn hình nó đang đứng (đúng vùng rcMonitor), Esc = thoát toàn màn hình.
+    Cửa sổ mở bằng F11 từ tab (from_f11): F11/Esc là đóng hẳn."""
 
-    def __init__(self, live, grid=4, cells=None, rect=None, fullscreen=False, number=1):
-        from qc_liveview import make_live_grid, GRIDS
+    def __init__(self, live, grid_dict, monitor=None, rect=None, fullscreen=False, from_f11=False):
+        import qc_liveview as L
+        self.L = L
         self.live, self.app = live, live.app
+        self.from_f11 = from_f11
+        self.full = False
+        self.normal_rect = None
+        self._bar_job = None
         self.top = tk.Toplevel(self.app.root)
-        self.top.title(f"Live view – cửa sổ {number}")
         self.top.configure(bg="black")
-        if rect:
-            x, y, w, h = rect
-            self.top.geometry(f"{int(w)}x{int(h)}+{int(x)}+{int(y)}")
-        else:
-            self.top.geometry("960x600")
-        self.bar = ttk.Frame(self.top)
+        mons = L.monitors()
+        if rect is None:
+            mon = monitor or L.primary(mons)
+            rect = L.center_rect(mon, mon["rect"][2] * 0.7, mon["rect"][3] * 0.7) if mon else [80, 80, 960, 600]
+        self._set_geom(rect)
+        self.normal_rect = list(rect)
+        # thanh công cụ
+        self.bar = ttk.Frame(self.top, padding=(4, 2))
         self.bar.pack(fill="x")
-        self.v_grid = tk.IntVar(value=grid)
-        for n in GRIDS:
+        self.v_grid = tk.IntVar(value=grid_dict.get("grid", 4))
+        for n in L.GRIDS:
             ttk.Radiobutton(self.bar, text=str(n), value=n, variable=self.v_grid, style="Toolbutton",
                             command=lambda: self.grid.set_grid(self.v_grid.get())).pack(side="left")
-        ttk.Button(self.bar, text="⛶ Toàn màn hình (F11)", command=self.toggle_full).pack(side="left", padx=8)
-        ttk.Label(self.bar, text="Kéo camera từ danh sách tab Live view vào ô. Esc = thoát toàn màn hình.",
-                  foreground="#555").pack(side="left")
-        self.grid = make_live_grid(tk)(self.top, self.app, grid=grid)
-        if cells:
-            self.grid.from_dict({"grid": grid, "cells": cells})
-        self.normal_rect = rect
-        self.full = False
-        self.top.bind("<F11>", lambda e: self.toggle_full())
-        self.top.bind("<Escape>", lambda e: self.toggle_full(False))
+        ttk.Label(self.bar, text="  Màn hình:").pack(side="left")
+        self.v_mon = tk.StringVar()
+        self.cb_mon = ttk.Combobox(self.bar, textvariable=self.v_mon, width=26, state="readonly",
+                                   postcommand=self._fill_monitors)
+        self.cb_mon.pack(side="left", padx=2)
+        self.cb_mon.bind("<<ComboboxSelected>>", lambda e: self._monitor_chosen())
+        ttk.Button(self.bar, text="⛶ Toàn màn hình (F11)", command=lambda: self.set_full(not self.full)).pack(
+            side="left", padx=6)
+        ttk.Button(self.bar, text="✕ Đóng", command=self.close).pack(side="left")
+        ttk.Label(self.bar, text="Kéo camera từ tab Live view vào ô · cuộn chuột = zoom · Esc = thoát toàn màn hình",
+                  foreground="#555").pack(side="left", padx=8)
+        self.grid = L.make_live_grid(tk)(self.top, self.app, grid=self.v_grid.get(), on_change=self._changed)
+        self.grid.from_dict(grid_dict)
+        self.top.bind("<F11>", lambda e: self.live.on_f11(self.top))
+        self.top.bind("<Escape>", lambda e: self.live.on_esc(self.top))
+        self.grid.label.bind("<Motion>", self._edge_motion, add="+")
+        self.top.bind("<Configure>", lambda e: self.live.schedule_titles() if e.widget is self.top else None)
         self.top.protocol("WM_DELETE_WINDOW", self.close)
         if fullscreen:
-            self.top.after(300, lambda: self.toggle_full(True))
+            self.top.after(250, lambda: self.set_full(True))
+        self.top.after(50, self.live.update_titles)
+
+    # --- vị trí / màn hình ---
+    def _set_geom(self, r):
+        x, y, w, h = (int(v) for v in r)
+        self.top.geometry(f"{max(w, 200)}x{max(h, 150)}{x:+d}{y:+d}")
 
     def rect(self):
+        """Vùng cửa sổ hiện tại (pixel thật): toạ độ góc + kích thước phần trong."""
+        import re
         self.top.update_idletasks()
-        return [self.top.winfo_x(), self.top.winfo_y(), self.top.winfo_width(), self.top.winfo_height()]
+        m = re.match(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", self.top.geometry())   # "WxH+X+Y", X/Y có thể âm
+        if not m:
+            return [self.top.winfo_x(), self.top.winfo_y(), self.top.winfo_width(), self.top.winfo_height()]
+        w, h = int(m.group(1)), int(m.group(2))
+        x = int(m.group(3).replace("+-", "-").replace("+", ""))
+        y = int(m.group(4).replace("+-", "-").replace("+", ""))
+        return [x, y, w, h]
 
-    def toggle_full(self, on=None):
-        on = (not self.full) if on is None else on
+    def monitor(self):
+        return self.L.monitor_of_window(self.top)
+
+    def _fill_monitors(self):
+        mons = self.L.monitors()
+        self._mons = self.L.ordered(mons)
+        self.cb_mon.configure(values=[self.L.monitor_label(m, mons) for m in self._mons])
+
+    def _monitor_chosen(self):
+        self._fill_monitors()
+        labels = list(self.cb_mon["values"])
+        if self.v_mon.get() in labels:
+            self.move_to(self._mons[labels.index(self.v_mon.get())])
+
+    def move_to(self, mon):
+        """Chuyển sang màn hình `mon` (giữ toàn màn hình nếu đang bật)."""
+        if self.full:
+            self._apply_full_rect(mon)
+        else:
+            w, h = self.rect()[2:]
+            r = self.L.center_rect(mon, w, h)
+            self._set_geom(r)
+            self.normal_rect = r
+        self.live.update_titles()
+
+    # --- toàn màn hình (đúng rcMonitor của màn hình đang đứng) ---
+    def _apply_full_rect(self, mon):
+        x, y, w, h = mon["rect"]
+        self.top.geometry(f"{w}x{h}{x:+d}{y:+d}")
+        self.full_monitor = mon["name"]
+        self.top.lift()
+        self.top.focus_force()
+        self.grid.label.focus_set()
+
+    def set_full(self, on):
         if on == self.full:
             return
         if on:
+            mon = self.monitor()
             self.normal_rect = self.rect()
             self.bar.pack_forget()
-        self.full = on
-        self.top.attributes("-fullscreen", on)
-        if not on:
+            self.top.overrideredirect(True)
+            self.full = True
+            self._apply_full_rect(mon)
+        else:
+            self.full = False
+            self.top.overrideredirect(False)
+            self.bar.place_forget()
             self.bar.pack(fill="x", before=self.grid.box)
+            if self.normal_rect:
+                self._set_geom(self.normal_rect)
+            self.top.focus_force()
+        self.live.update_titles()
+
+    def _edge_motion(self, e):
+        """Toàn màn hình: đưa chuột lên mép trên 1 giây thì hiện thanh công cụ, rời xa thì ẩn."""
+        if not self.full:
+            return
+        if e.y <= 3:
+            if not self._bar_job:
+                self._bar_job = self.top.after(1000, self._show_bar)
+        else:
+            if self._bar_job:
+                self.top.after_cancel(self._bar_job)
+                self._bar_job = None
+            if e.y > 60 and self.bar.winfo_ismapped():
+                self.bar.place_forget()
+
+    def _show_bar(self):
+        self._bar_job = None
+        if self.full:
+            self.bar.place(x=0, y=0, relwidth=1)
+            self.bar.lift()
+
+    # --- dữ liệu ---
+    def _changed(self):
+        self.v_grid.set(self.grid.grid)
+        self.live.mark_dirty()
 
     def to_dict(self):
-        from qc_liveview import monitors, monitor_of
-        rect = self.normal_rect if (self.full and self.normal_rect) else self.rect()
+        mon = self.monitor()
+        rect = self.normal_rect if self.full and self.normal_rect else self.rect()
         d = self.grid.to_dict()
-        d.update(monitor=monitor_of(self.rect(), monitors()), rect=rect, fullscreen=self.full)
+        d.update(monitor=mon["name"] if mon else "", rect=list(rect), fullscreen=self.full)
+        if mon:
+            d["rel"] = self.L.rel_rect(rect, mon)
         return d
 
     def close(self):
-        self.grid.close()
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
+        self.grid.close()                    # trả ống kính đã zoom quang (trừ khi tick "Giữ zoom quang")
         if self in self.live.windows:
             self.live.windows.remove(self)
-        self.top.destroy()
+        try:
+            self.top.destroy()
+        except Exception:
+            pass
+        self.live.update_titles()
 
 
 class LiveTab:
     def __init__(self, app):
-        from qc_liveview import make_live_grid, GRIDS
+        import qc_liveview as L
+        self.L = L
         self.app = app
         self.windows = []
+        self.layout_name = app.cfg.get("last_layout", "") or ""
+        self.dirty = False
+        self._suspend = 0
+        self._title_job = None
         self.frame = ttk.Frame(app.nb, padding=8)
         app.nb.add(self.frame, text="  Live view  ")
         bar = ttk.Frame(self.frame)
         bar.pack(fill="x", pady=(0, 4))
         ttk.Label(bar, text="Lưới:").pack(side="left")
         self.v_grid = tk.IntVar(value=4)
-        for n in GRIDS:
+        for n in L.GRIDS:
             ttk.Radiobutton(bar, text=f" {n} ", value=n, variable=self.v_grid, style="Toolbutton",
                             command=lambda: self.grid.set_grid(self.v_grid.get())).pack(side="left")
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=8)
         ttk.Label(bar, text="Bố cục:").pack(side="left")
-        self.v_layout = tk.StringVar(value=app.cfg.get("last_layout", ""))
-        self.cb_layout = ttk.Combobox(bar, textvariable=self.v_layout, width=18, state="readonly")
+        self.v_layout = tk.StringVar(value=self.layout_name)
+        self.cb_layout = ttk.Combobox(bar, textvariable=self.v_layout, width=16, state="readonly")
         self.cb_layout.pack(side="left", padx=4)
         self.cb_layout.bind("<<ComboboxSelected>>", lambda e: self.load_layout(self.v_layout.get()))
+        self.v_dirty = tk.StringVar()
+        ttk.Label(bar, textvariable=self.v_dirty, foreground="#C62828", width=2).pack(side="left")
         ttk.Button(bar, text="Lưu", command=self.save_layout, width=5).pack(side="left")
         ttk.Button(bar, text="Lưu thành…", command=self.save_layout_as).pack(side="left", padx=2)
         ttk.Button(bar, text="Xoá", command=self.delete_layout, width=5).pack(side="left")
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=8)
-        ttk.Button(bar, text="⧉ Tách cửa sổ", command=lambda: self.detach()).pack(side="left")
-        ttk.Button(bar, text="⛶ Toàn màn hình (F11)", command=self.fullscreen).pack(side="left", padx=4)
+        ttk.Button(bar, text="⧉ Tách cửa sổ", command=lambda: self.detach_current()).pack(side="left")
+        mb = ttk.Menubutton(bar, text="▾", width=2)
+        mb.pack(side="left")
+        self.menu = tk.Menu(mb, tearoff=0, postcommand=self._fill_menu)
+        mb["menu"] = self.menu
+        ttk.Button(bar, text="⛶ Toàn màn hình (F11)", command=self.open_f11).pack(side="left", padx=4)
+        ttk.Checkbutton(bar, text="Giữ zoom quang khi thoát", variable=app.v_keep_optical).pack(side="left", padx=4)
         self.v_info = tk.StringVar()
         ttk.Label(bar, textvariable=self.v_info, foreground="#555").pack(side="right")
 
@@ -1098,18 +1254,82 @@ class LiveTab:
         ttk.Button(left, text="＋ Thêm camera tay", command=lambda: app.add_manual()).pack(fill="x", pady=(4, 0))
         right = ttk.Frame(pw)
         pw.add(right, weight=1)
-        self.grid = make_live_grid(tk)(right, app, grid=4, on_change=self._grid_changed)
-        ttk.Label(self.frame, text="Chuột phải ô: đổi camera, luồng chính/phụ, mắt cá, xoá. Nhấp đúp ô = phóng to, "
-                                   "nhấp đúp lại = trả lưới. Từ 9 ô trở lên tự dùng luồng phụ.",
-                  foreground="#555").pack(anchor="w", pady=(4, 0))
-        app.root.bind_all("<F11>", lambda e: self.fullscreen() if app.visible(self.frame) else None)
+        self.grid = L.make_live_grid(tk)(right, app, grid=4, on_change=self._grid_changed)
+        ttk.Label(self.frame, text="Cuộn chuột: zoom số (Ctrl+cuộn = zoom quang). Nhấp đúp ô = phóng to 1×1: cuộn = zoom quang "
+                                   "trước, hết quang thì zoom số đến ×20 (Shift = chỉ số); kéo chuột = di chuyển; phím 0 = bỏ zoom. "
+                                   "Chuột phải ô: đổi camera, luồng, mắt cá, zoom quang. Từ 9 ô tự dùng luồng phụ.",
+                  foreground="#555", wraplength=1200, justify="left").pack(anchor="w", pady=(4, 0))
+        # F11/Esc: chỉ của cửa sổ chính (KHÔNG bind_all – cửa sổ tách tự bắt phím của nó)
+        app.root.bind("<F11>", lambda e: self.on_f11(app.root) if app.visible(self.frame) else None)
+        app.root.bind("<Escape>", lambda e: self.on_esc(app.root) if app.visible(self.frame) else None)
         init_sash(pw, 0.2)
         self._drag = None
         self.refresh_layouts()
         state = app.cfg.get("last_state")
         if state:
-            app.root.after(400, lambda: self.apply_layout(state))
+            app.root.after(400, lambda: self.apply_layout(state, state.get("name", self.layout_name)))
+        else:
+            self.update_titles()
         self._info_tick()
+
+    # --- tên bố cục, dấu *, tiêu đề cửa sổ ---
+    def mark_dirty(self):
+        if self._suspend:
+            return
+        if not self.dirty:
+            self.dirty = True
+        self.update_titles()
+
+    def schedule_titles(self):
+        if self._title_job is None:
+            self._title_job = self.app.root.after(300, self.update_titles)
+
+    def update_titles(self):
+        self._title_job = None
+        L = self.L
+        self.v_dirty.set("*" if self.dirty else "")
+        self.v_layout.set(self.layout_name)
+        mons = L.monitors()
+        for w in list(self.windows):
+            try:
+                mon = w.monitor()
+                w.top.title(L.window_title(self.layout_name, self.dirty, L.monitor_no(mon["name"], mons) if mon else 1,
+                                           w.grid.grid, w.from_f11))
+                if mon:
+                    w.v_mon.set(L.monitor_label(mon, mons))
+            except Exception:
+                pass
+
+    # --- F11 / Esc ---
+    def on_f11(self, top):
+        action, w = self.L.f11_target(top, self.app.root, self.windows)
+        if action == "open_f11":
+            self.open_f11()
+        elif action == "close":
+            w.close()
+        elif action == "toggle":
+            w.set_full(not w.full)
+        return "break"
+
+    def on_esc(self, top):
+        action, w = self.L.esc_target(top, self.app.root, self.windows)
+        if action == "close":
+            w.close()
+        elif action == "exit_full":
+            w.set_full(False)
+        return "break"
+
+    def open_f11(self):
+        """F11 ở tab: cửa sổ toàn màn hình mang đúng lưới + camera + tên bố cục, trên màn hình đang chứa cửa sổ chính.
+        Đã có cửa sổ F11 thì không mở thêm."""
+        cur = next((w for w in self.windows if w.from_f11), None)
+        if cur:
+            return cur
+        mon = self.L.monitor_of_window(self.app.root)
+        w = DetachedWindow(self, self.L.copy_grid(self.grid.to_dict()), monitor=mon, fullscreen=True, from_f11=True)
+        self.windows.append(w)
+        self.update_titles()
+        return w
 
     # --- kéo thả ---
     def _drag_start(self, e):
@@ -1121,6 +1341,7 @@ class LiveTab:
             self.list.configure(cursor="hand2")
 
     def grid_at(self, x_root, y_root):
+        """Lưới dưới con trỏ (toạ độ toàn desktop, mọi cửa sổ, mọi màn hình)."""
         w = self.app.root.winfo_containing(x_root, y_root)
         while w is not None:
             g = getattr(w, "_live_grid", None)
@@ -1158,27 +1379,85 @@ class LiveTab:
 
     def _grid_changed(self):
         self.v_grid.set(self.grid.grid)
+        self.mark_dirty()
 
     def _info_tick(self):
         try:
             from qc_video import POOL
             POOL.sweep()                         # dừng hẳn các luồng không ô nào dùng nữa
             n = len(POOL.active())
-            self.v_info.set(f"{n} luồng đang giải mã" + (f", {len(self.windows)} cửa sổ tách" if self.windows else ""))
+            warn = next((c.warn for c in self.app.optical.values() if c.warn), "")
+            self.v_info.set(f"{n} luồng đang giải mã" + (f", {len(self.windows)} cửa sổ tách" if self.windows else "")
+                            + (f" · ⚠ {warn}" if warn else ""))
         finally:
             self.app.root.after(1000, self._info_tick)
 
     # --- cửa sổ tách / nhiều màn hình ---
-    def detach(self, grid=None, cells=None, rect=None, fullscreen=False):
-        w = DetachedWindow(self, grid or self.grid.grid, cells, rect, fullscreen, number=len(self.windows) + 1)
+    def used_monitors(self):
+        used = set()
+        m = self.L.monitor_of_window(self.app.root)
+        if m:
+            used.add(m["name"])
+        for w in self.windows:
+            mw = w.monitor()
+            if mw:
+                used.add(mw["name"])
+        return used
+
+    def _new_window(self, grid_dict, mon=None, full=False, rect=None):
+        if mon is None and rect is None:
+            mon = self.L.choose_monitor(self.L.monitors(), self.used_monitors())
+        w = DetachedWindow(self, grid_dict, monitor=mon, rect=rect, fullscreen=full)
         self.windows.append(w)
+        self.mark_dirty()
         return w
 
-    def fullscreen(self):
-        """Toàn màn hình trên màn hình đang đứng: mở cửa sổ tách cùng nội dung lưới hiện tại."""
-        r = [self.app.root.winfo_x(), self.app.root.winfo_y(), self.app.root.winfo_width(), self.app.root.winfo_height()]
-        d = self.grid.to_dict()
-        return self.detach(d["grid"], d["cells"], r, fullscreen=True)
+    def detach_current(self, mon=None, full=False):
+        """Tách lưới hiện tại: cửa sổ mới GIỐNG HỆT lưới đang chọn (số ô, camera, luồng, mắt cá, zoom)."""
+        return self._new_window(self.L.copy_grid(self.grid.to_dict()), mon, full)
+
+    def detach_empty(self, n):
+        return self._new_window({"grid": n, "cells": []})
+
+    def spread_all(self):
+        """Mỗi màn hình phụ một cửa sổ toàn màn hình (lưới đã lưu cho màn hình đó, không có thì chép lưới chính)."""
+        mons = self.L.monitors()
+        saved = {}
+        lay = self.layouts().get(self.layout_name) if self.layout_name else None
+        for w in self.L.normalize_layout(lay or self.current_layout())["windows"]:
+            if not w.get("embedded") and w.get("monitor"):
+                saved.setdefault(w["monitor"], w)
+        out = []
+        for m in self.L.ordered(mons):
+            if m["primary"]:
+                continue
+            existing = next((w for w in self.windows if (w.monitor() or {}).get("name") == m["name"]), None)
+            if existing:
+                existing.move_to(m)
+                existing.set_full(True)
+                out.append(existing)
+                continue
+            src = saved.get(m["name"]) or self.grid.to_dict()
+            out.append(self._new_window(self.L.copy_grid(src), m, full=True))
+        if not out:
+            self.app.set_status("Chỉ có 1 màn hình – không có màn hình phụ để trải ra.")
+        return out
+
+    def _fill_menu(self):
+        L = self.L
+        m = self.menu
+        m.delete(0, "end")
+        m.add_command(label="Tách lưới hiện tại", command=lambda: self.detach_current())
+        em = tk.Menu(m, tearoff=0)
+        for n in L.GRIDS:
+            em.add_command(label=f"{n} ô", command=lambda n=n: self.detach_empty(n))
+        m.add_cascade(label="Cửa sổ trống", menu=em)
+        mons = L.monitors()
+        sm = tk.Menu(m, tearoff=0)
+        for mon in L.ordered(mons):
+            sm.add_command(label=L.monitor_label(mon, mons), command=lambda mon=mon: self.detach_current(mon, True))
+        m.add_cascade(label="Sang màn hình (toàn màn hình)", menu=sm)
+        m.add_command(label="Trải ra tất cả màn hình", command=self.spread_all)
 
     # --- bố cục ---
     def layouts(self):
@@ -1190,38 +1469,50 @@ class LiveTab:
 
     def current_layout(self):
         wins = [dict(self.grid.to_dict(), embedded=True)]
-        wins += [w.to_dict() for w in list(self.windows)]
-        return {"windows": wins}
+        wins += [w.to_dict() for w in list(self.windows) if not w.from_f11]
+        return {"name": self.layout_name, "windows": wins}
 
-    def apply_layout(self, d):
-        from qc_liveview import normalize_layout, monitors, place_rect
-        d = normalize_layout(d)
-        for w in list(self.windows):
-            w.close()
-        mons = monitors()
-        moved = 0
-        for w in d["windows"]:
-            if w.get("embedded"):
-                self.grid.from_dict(w)
-                self.v_grid.set(self.grid.grid)
-            else:
-                rect, same = place_rect(w["rect"], w.get("monitor", ""), mons)
-                moved += 0 if same else 1
-                self.detach(w["grid"], w["cells"], rect, w.get("fullscreen", False))
+    def apply_layout(self, d, name=None):
+        """Đóng mọi cửa sổ tách cũ, mở lại đúng bộ cửa sổ của bố cục, đúng màn hình (toàn màn hình = đúng rcMonitor)."""
+        L = self.L
+        d = L.normalize_layout(d)
+        self._suspend += 1
+        try:
+            for w in list(self.windows):
+                w.close()
+            mons = L.monitors()
+            moved = 0
+            for w in d["windows"]:
+                if w.get("embedded"):
+                    self.grid.from_dict(w)
+                    self.v_grid.set(self.grid.grid)
+                else:
+                    rect, same = L.place_rect(w.get("rect"), w.get("monitor", ""), mons, w.get("rel"))
+                    moved += 0 if same else 1
+                    win = DetachedWindow(self, w, rect=rect, fullscreen=w.get("fullscreen", False))
+                    self.windows.append(win)
+        finally:
+            self._suspend -= 1
+        if name is not None:
+            self.layout_name = name
+        self.dirty = False
+        self.update_titles()
         if moved:
             self.app.set_status(f"{moved} cửa sổ được đưa về màn hình chính (màn hình đã lưu không còn).")
         return d
 
     def _store_layout(self, name):
         from qc_store import save_settings
+        self.layout_name = name
         lay = self.layouts()
         lay[name] = self.current_layout()
         save_settings({"layouts": lay, "last_layout": name})
+        self.dirty = False
         self.refresh_layouts()
-        self.v_layout.set(name)
+        self.update_titles()
 
     def save_layout(self, name=None):
-        name = name or self.v_layout.get()
+        name = name or self.layout_name
         if not name:
             return self.save_layout_as()
         self._store_layout(name)
@@ -1237,18 +1528,20 @@ class LiveTab:
         from qc_store import save_settings
         d = self.layouts().get(name)
         if d:
-            self.apply_layout(d)
+            self.apply_layout(d, name)
             save_settings({"last_layout": name})
 
     def delete_layout(self):
         from qc_store import save_settings
-        name = self.v_layout.get()
+        name = self.layout_name
         lay = self.layouts()
         if name in lay and self.app.confirm("Xoá bố cục", f"Xoá bố cục '{name}'?"):
             lay.pop(name)
             save_settings({"layouts": lay, "last_layout": ""})
-            self.v_layout.set("")
+            self.layout_name = ""
+            self.dirty = True
             self.refresh_layouts()
+            self.update_titles()
 
     def close(self):
         from qc_store import save_settings
