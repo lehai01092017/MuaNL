@@ -9,9 +9,15 @@ Tác giả: Hailm – hai.le@tnnsi.vn
      bấm "More info" (Thông tin thêm) -> "Run anyway" (Vẫn chạy).
 
 2. TAB "QUÉT CAMERA (ONVIF)"
-   - Dải IP (mặc định 192.168.1.1-254). Ví dụ cách nhập hiện ngay dưới ô:
-       VD: 192.168.1.1-254 | 192.168.1.10-192.168.2.50 | 10.0.0.0/24 | 192.168.1.25, 192.168.5.1-100
-     Bấm mũi tên ở ô Dải IP để chọn lại các dải đã dùng gần đây.
+   - NHẬP NHIỀU DẢI IP (dùng chung cho tab Quét và tab Ping):
+       + Ô "Dải IP" nhiều dòng: MỖI DÒNG MỘT DẢI; một dòng vẫn ghi được nhiều dải cách nhau dấu phẩy.
+       + Đặt TÊN DẢI bằng "# tên" ở cuối dòng. Dòng bắt đầu bằng # là ghi chú. Ví dụ:
+             192.168.10.11-18   # CCTV
+             192.168.30.0/24    # AV
+             192.168.50.1-60    # Staff
+       + Dưới ô hiện "N dải, M địa chỉ"; dải sai hiện chữ đỏ, chỉ rõ dòng nào (vd "Dòng 3: '192.168.1.300' không hợp lệ").
+       + "Dải đã lưu" (bên phải ô): tick ô ☐ để quét/ping cùng các dải đó; "Chọn tất cả", "Bỏ chọn";
+         "Lưu dải này" lưu các dòng đang gõ (kèm tên); "Xoá" xoá dải đang chọn. Hai tab dùng chung danh sách.
    - Tài khoản: MỖI DÒNG MỘT TÀI KHOẢN, ngăn user và mật khẩu bằng ":" hoặc dấu cách hoặc "/":
          admin:123456
          admin Abc@2026
@@ -20,7 +26,8 @@ Tác giả: Hailm – hai.le@tnnsi.vn
      Công cụ thử lần lượt từng tài khoản.
      Cột "Tài khoản" cho biết camera đăng nhập được bằng user nào
      (trùng user thì ghi "admin (mật khẩu #2)" = mật khẩu ở dòng admin thứ 2).
-   - Bấm "Quét" -> kết quả hiện dần; "Xuất Excel" để lưu.
+   - Bấm "Quét" -> kết quả hiện dần. Cột "Dải" cho biết IP thuộc dải nào (IP nằm trong nhiều dải: lấy dải đầu tiên);
+     ô "Lọc theo dải" phía trên bảng để chỉ xem một dải. "Xuất Excel" xuất đúng thứ tự và bộ lọc đang xem.
    - Quét xong, các camera "OK" được tự đưa vào DANH SÁCH CAMERA DÙNG CHUNG cho 3 tab mới
      (mục 8–10). Danh sách được lưu lại, lần sau mở không cần quét lại.
 
@@ -33,6 +40,16 @@ Tác giả: Hailm – hai.le@tnnsi.vn
        + Bấm tiêu đề "Trạng thái" để đưa các IP mất kết nối lên đầu.
    - "Ẩn IP chưa từng online": bỏ tick để xem cả các IP không có thiết bị.
    - "Tra tên máy": lấy tên máy tính/thiết bị (chậm hơn).
+   - Có cột "Dải" và "Lọc theo dải" như tab Quét. Tick "Xuất Excel chỉ IP online" nếu chỉ cần IP đang online.
+
+3b. "📊 XUẤT EXCEL TỔNG HỢP" (nút ở thanh trên cùng, dùng được từ mọi tab)
+   - Một file nhiều sheet, tên mặc định QuetCamera_TongHop_<năm tháng ngày_giờ phút>.xlsx:
+       Tong_hop     : mỗi IP một dòng, gộp kết quả Ping + ONVIF (Dải, IP, MAC, Tên máy, ping, Hãng, Model, Serial,
+                      Tài khoản = chỉ tên user, KHÔNG ghi mật khẩu, Trạng thái ONVIF)
+       Camera_ONVIF : bảng tab Quét    ·   Ping_IP : bảng tab Ping
+       Theo_dai     : mỗi dải một dòng: số địa chỉ, số online, số camera OK, số sai tài khoản, số không có ONVIF
+       Thong_tin    : thời điểm, máy quét, phiên bản, các dải đã quét
+   - Sheet nào chưa có dữ liệu (vd chưa ping) vẫn có, ghi "Chưa có dữ liệu".
 
 4. THAO TÁC TRÊN BẢNG
    - Mặc định sắp xếp theo IP.
@@ -94,20 +111,42 @@ Tác giả: Hailm – hai.le@tnnsi.vn
      App tự dò tâm và bán kính vòng tròn ảnh; sai thì sửa tay ô Tâm X / Y / Bán kính hoặc bấm "Tự dò".
      Trên vùng R: KÉO CHUỘT = đổi hướng nhìn, CUỘN CHUỘT = zoom ảo. Thiết lập lưu theo từng IP.
 
-10. TAB "LIVE VIEW" – xem nhiều camera, nhiều màn hình
-   - Lưới 1 · 4 · 8 (1 lớn + 7 nhỏ) · 16 · 32 (8×4) · 64 (8×8).
-   - KÉO camera từ danh sách bên trái THẢ vào ô (nhấp đúp tên camera = đưa vào ô trống đầu tiên).
-   - Chuột phải vào ô: đổi camera, luồng chính/phụ/tự động, chế độ mắt cá, xoá khỏi ô.
-     Nhấp đúp ô = phóng to 1×1, nhấp đúp lại = trả lưới.
-   - Từ 9 ô trở lên tự dùng LUỒNG PHỤ cho nhẹ máy; 1–8 ô dùng luồng chính (đổi tay được).
-     Ô mất tín hiệu hiện "Mất kết nối – IP" và tự kết nối lại sau 5 giây.
-   - NHIỀU MÀN HÌNH: "⧉ Tách cửa sổ" mở thêm cửa sổ có lưới riêng – kéo sang màn hình khác;
-     F11 hoặc nút "⛶" = toàn màn hình trên màn hình đang đứng, Esc = thoát.
-   - BỐ CỤC: "Lưu thành…" đặt tên bố cục (lưu cả các cửa sổ tách: màn hình, vị trí, lưới, camera từng ô);
-     chọn ở ô "Bố cục" để mở lại; "Xoá" để xoá. Mở app tự khôi phục bố cục lần trước.
-     Màn hình đã lưu không còn (rút bớt màn hình) -> cửa sổ được đưa về màn hình chính, giữ nội dung.
+10. TAB "LIVE VIEW" – xem nhiều camera, nhiều màn hình, zoom bằng chuột
+   - Lưới 1 · 4 · 8 (1 lớn + 7 nhỏ) · 16 · 32 (8×4) · 64 (8×8). Từ 9 ô trở lên tự dùng LUỒNG PHỤ cho nhẹ máy.
+   - KÉO camera từ danh sách bên trái THẢ vào ô của MỌI cửa sổ, kể cả cửa sổ ở màn hình khác
+     (nhấp đúp tên camera = đưa vào ô trống đầu tiên). Chuột phải ô: đổi camera, luồng, mắt cá, zoom quang, xoá.
+   - BỐ CỤC = cửa sổ chính + các cửa sổ tách (số ô, camera, luồng, zoom số từng ô, màn hình, vị trí, toàn màn hình).
+     Tên bố cục hiện ở ô "Bố cục" và trên TIÊU ĐỀ mọi cửa sổ: "Live view – <tên> – Màn hình 2 – 16 ô".
+     Chưa đặt tên = "(chưa lưu)". Có thay đổi chưa lưu thì có dấu * . "Lưu" / "Lưu thành…" / "Xoá".
+     Chọn bố cục khác: các cửa sổ tách cũ đóng lại, mở đúng bộ cửa sổ của bố cục mới, đúng màn hình.
+     Mở app tự khôi phục bố cục lần trước. Màn hình đã lưu không còn -> cửa sổ về màn hình chính (có báo).
+   - "⧉ Tách cửa sổ": cửa sổ mới GIỐNG HỆT lưới đang xem, tự đặt sang màn hình chưa có cửa sổ Live view.
+     Nút "▾" bên cạnh: Tách lưới hiện tại · Cửa sổ trống (chọn số ô) · Sang màn hình ▸ (toàn màn hình trên màn hình đó)
+     · Trải ra tất cả màn hình (mỗi màn hình phụ một cửa sổ toàn màn hình).
+     Cửa sổ tách có ô "Màn hình" (chọn là chuyển ngay sang màn hình đó), nút Toàn màn hình, nút Đóng.
+   - F11 / Esc:
+       + F11 ở tab Live view: mở cửa sổ toàn màn hình đúng lưới + camera + tên bố cục, trên màn hình đang chứa
+         cửa sổ chính. Bấm F11 lần nữa hoặc Esc là đóng cửa sổ đó, quay về tab.
+       + F11 ở cửa sổ tách: chỉ cửa sổ đó bật/tắt toàn màn hình, trên màn hình nó đang đứng (không mở thêm cửa sổ).
+       + Esc ở cửa sổ tách: thoát toàn màn hình (không đóng). Toàn màn hình: đưa chuột lên mép trên 1 giây
+         thì hiện lại thanh công cụ.
+   - ZOOM BẰNG CHUỘT:
+       + Cuộn chuột trên một ô trong lưới: ZOOM SỐ (×1 -> ×20) quanh đúng điểm con trỏ; kéo chuột trái để di chuyển;
+         phím 0 (hoặc Home) = bỏ zoom. Ctrl + cuộn = zoom quang (ống kính camera) nếu camera có.
+       + Nhấp đúp một ô = phóng to 1×1 (luồng chính); cuộn chuột lúc này: camera có ống kính motor/PTZ thì ZOOM QUANG
+         trước, hết tele thì tự chuyển sang ZOOM SỐ đến ×20; lăn xuống thì zoom số về ×1 trước rồi mới zoom quang ra.
+         Shift + cuộn = chỉ zoom số. Ngừng zoom quang thì camera tự Auto Focus (nếu không để AF tự động).
+       + Góc trên phải ô hiện "🔍 Quang 35%", "🔍 Quang tối đa · Số ×4,0" hoặc "🔍 Số ×6,3".
+       + Zoom số > ×2 tự chuyển sang luồng chính (luồng phụ không cho quá ×4 vì vỡ hình).
+       + TRẢ ỐNG KÍNH: khi thoát 1×1, đóng cửa sổ F11, bấm 0/"Bỏ zoom" hoặc đóng app, ống kính được trả về đúng vị trí
+         ban đầu rồi Auto Focus (camera đang ghi hình). Tick "Giữ zoom quang khi thoát" nếu muốn giữ góc mới.
+
+11. TỰ CẬP NHẬT BẰNG DÒNG LỆNH (bảo trì)
+   - QuetCamera.exe --update-check : in phiên bản đang chạy / trên mạng (mã thoát 10 = có bản mới).
+   - QuetCamera.exe --update-apply : tải bản mới, kiểm tra SHA-256, thay file, chạy lại; nhật ký %TEMP%\quetcamera_update.log
 
 Dòng lệnh:
    QuetCamera.py --range 192.168.1.1-254 --cred admin:123 --cred admin:456 --out DanhSach.xlsx
    QuetCamera.py --ping 192.168.1.1-254 --out Ping.xlsx
+   QuetCamera.py --range-file ranges.txt --ping --cred admin:123 --out TongHop.xlsx   (ping + ONVIF, Excel tổng hợp)
    QuetCamera.py --selftest thu_muc_anh     (tự kiểm tra giao diện với camera giả, dùng cho bảo trì)

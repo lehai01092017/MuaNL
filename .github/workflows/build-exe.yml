@@ -29,7 +29,7 @@ jobs:
 
       - name: Cài thư viện
         shell: pwsh
-        run: python -m pip install -r requirements.txt pyinstaller pytest
+        run: python -m pip install -r requirements.txt pyinstaller pytest openpyxl
 
       - name: Thử trên Windows (ping, quét, xuất Excel, tự cập nhật)
         shell: pwsh
@@ -40,7 +40,7 @@ jobs:
           if (!(Test-Path cam.xlsx)) { throw "Quét không xuất được Excel" }
           python tests\test_windows.py
 
-      - name: pytest (ONVIF, camera giả, mắt cá, lưới Live view)
+      - name: pytest (ONVIF, camera giả, mắt cá, Live view giao diện, màn hình giả, nhiều dải, Excel tổng hợp)
         shell: pwsh
         run: python -m pytest -q tests
 
@@ -81,6 +81,9 @@ jobs:
           $s = Start-Process dist\QuetCamera.exe -ArgumentList '--selftest exe_screens' -Wait -PassThru
           Get-Content exe_screens\selftest.json -Encoding utf8
           if ($s.ExitCode -ne 0) { throw "selftest exe trượt (mã $($s.ExitCode))" }
+          $u = Start-Process dist\QuetCamera.exe -ArgumentList '--update-check' -Wait -PassThru
+          "update-check: mã $($u.ExitCode)"
+          if ($u.ExitCode -ne 0 -and $u.ExitCode -ne 10) { throw "--update-check lỗi (mã $($u.ExitCode))" }
 
       - name: Tải ảnh selftest exe
         if: always()

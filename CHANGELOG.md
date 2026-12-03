@@ -1,5 +1,25 @@
 # CHANGELOG – QuetCamera
 
+## v2.1 (1.11) – 03/12/2026
+- **Live view viết lại**: tách cửa sổ giữ đúng bố cục (số ô, camera, luồng, zoom); menu "Sang màn hình ▸",
+  "Trải ra tất cả màn hình"; cửa sổ mới tự đặt sang màn hình chưa có Live view; kéo camera vào ô ở mọi màn hình.
+- **F11/Esc**: bỏ `bind_all`; F11 ở cửa sổ tách chỉ bật/tắt chính nó; F11 ở tab mở cửa sổ toàn màn hình đúng lưới +
+  tên bố cục, F11 lần 2/Esc đóng. Tiêu đề mọi cửa sổ: `Live view – <tên bố cục>[*] – Màn hình N – K ô`.
+- **Toàn màn hình đúng màn hình**: `MonitorFromWindow` + `overrideredirect(True)` + geometry = đúng `rcMonitor`
+  (cách 1 trong hướng dẫn; qua được test L4 trên máy 2 màn hình, GetWindowRect = rcMonitor). Toạ độ âm viết `+-57`
+  (Tk hiểu `-57` là cách mép dưới – lỗi này làm cửa sổ lệch khi màn hình phụ nằm trên/trái màn hình chính).
+- **Bố cục nhiều màn hình**: lưu tên màn hình + vị trí tương đối (đổi độ phân giải vẫn đúng); màn hình mất -> về màn hình chính.
+- **Zoom chuột**: zoom số ×1–×20 quanh con trỏ, kéo để di chuyển, phím 0 bỏ zoom; 1×1: zoom quang trước (ONVIF PTZ
+  kể cả camera chỉ có zoom, CGI Dahua/Vivotek dự phòng), hết tele tự sang zoom số; Stop sau 300 ms, Auto Focus sau 500 ms;
+  trả ống kính về vị trí ban đầu khi thoát (AbsoluteMove, không có thì zoom ngược đúng thời gian, có cảnh báo).
+  Thử thật 03/12: HED2PER3 (C1–C4) không có dịch vụ PTZ, CGI `devVideoInput.cgi?action=getCaps` trả 404 -> không zoom quang qua CGI;
+  FD9383-HV (C5–C7) `getparam.cgi?capability_image_c0_remotefocus` = '0' (ống kính cố định) -> chỉ zoom số.
+  PTZ Avonic 192.168.30.16 không kết nối được từ máy thử -> zoom quang mới kiểm trên camera giả (PTZ chỉ-zoom, có/không báo vị trí).
+- **Nhiều dải IP**: ô nhiều dòng, `# tên dải`, đếm sống + báo lỗi theo dòng, dải đã lưu có ô tick (dùng chung 2 tab,
+  chuyển từ lịch sử cũ), cột "Dải" + lọc theo dải; "📊 Xuất Excel tổng hợp" 5 sheet (Tong_hop, Camera_ONVIF, Ping_IP,
+  Theo_dai, Thong_tin) – không ghi mật khẩu; `write_xlsx_multi` không cần thư viện.
+- Dòng lệnh: `--range-file`, `--ping` + `--range` ra Excel tổng hợp, `--update-check` (mã 10 = có bản mới), `--update-apply`.
+
 ## v2 (1.8 trở đi) – 02/12/2026
 - Tab **Hình ảnh & Focus**: chọn từng camera / chọn tất cả, đọc thông số theo dải `GetOptions` của từng camera,
   ghi song song tối đa 8 camera (chỉ trường được tick), **Auto Focus hàng loạt** (ONVIF, CGI Honeywell/Dahua, CGI Vivotek),
