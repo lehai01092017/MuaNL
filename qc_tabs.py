@@ -1129,11 +1129,26 @@ class DetachedWindow:
     # --- toàn màn hình (đúng rcMonitor của màn hình đang đứng) ---
     def _apply_full_rect(self, mon):
         x, y, w, h = mon["rect"]
+        self.top.update_idletasks()                 # overrideredirect vừa đổi: Windows tạo lại khung cửa sổ
         self.top.geometry(geom(x, y, w, h))
+        self.top.update_idletasks()
         self.full_monitor = mon["name"]
         self.top.lift()
         self.top.focus_force()
         self.grid.label.focus_set()
+        # đôi khi Windows bỏ qua geometry ngay sau overrideredirect: kiểm GetWindowRect và đặt lại (tối đa 5 lần)
+        self._fix_full(list(mon["rect"]), 5)
+
+    def _fix_full(self, target, tries):
+        if not self.full or tries <= 0:
+            return
+        try:
+            if self.L.window_rect(self.top) != target:
+                x, y, w, h = target
+                self.top.geometry(geom(x, y, w, h))
+                self.top.after(80, lambda: self._fix_full(target, tries - 1))
+        except Exception:
+            pass
 
     def set_full(self, on):
         if on == self.full:
