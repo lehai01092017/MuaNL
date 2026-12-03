@@ -42,9 +42,9 @@ UPDATE_URL = os.environ.get(
     "https://raw.githubusercontent.com/lehai01092017/MuaNL/quet-camera-exe/version.json")
 
 DEFAULT_PORTS = "80,8000,8080,8899,2020"
-CAM_COLUMNS = ["STT", "IP", "MAC", "Hãng", "Model", "Firmware", "Serial", "Hardware ID",
+CAM_COLUMNS = ["STT", "IP", "Dải", "MAC", "Hãng", "Model", "Firmware", "Serial", "Hardware ID",
                "Cổng ONVIF", "Tài khoản", "Trạng thái"]
-PING_COLUMNS = ["STT", "IP", "Trạng thái", "Phản hồi (ms)", "TB (ms)", "Mất (%)", "Gửi/Nhận", "TTL", "MAC",
+PING_COLUMNS = ["STT", "IP", "Dải", "Trạng thái", "Phản hồi (ms)", "TB (ms)", "Mất (%)", "Gửi/Nhận", "TTL", "MAC",
                 "Tên máy", "Đổi trạng thái"]
 # Biểu tượng quả cầu 16x16 (PNG) trước mỗi IP
 GLOBE_PNG = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAACq0lEQVR4XqWTO2hUQRSG/5m59+7du5vdZLOJ2UfQ+ExERESiQQsLRS1ECxPT2ghaKDZiJ3YiiNhEsLH20dhZW4tEiBgTEk1Mso/cvftIsnfvY2ZkVg2xEdEDUwzzfwfmP/8BttaoZFuv+buLKXX+pCGbj3clxT0icOV9T186fs2MaGchgl1SSlBmzLle+KZorz/Bs8Orm1rgZ4Of8Labk5dT6dSj3t5UplCuIvC9dn8BDbm+FGq1eqFSrtwqPT70/BdD8EIyjBGeuz11KZ5MvzSpD7fphtGoRpMxg6xWW4hZmqw1fBGLRTVXGNio26PLDw68UiwBJMne+ZRiYNOE0u5jQ11iabXJsmkL6U4T7z/bODLYg7eTRezOxfmH+XXKOa+EMhxcuT/kUIDIVktc37enP31+JMOHBrpYsxUiEdPR8kIEgUQsqkEIgYFckl08keFKqxjFUlx9p0cNdmGoPyr7+2Kk6YbwA45MtwVKVX+gO2EgojNUGx5yvVGyL2tKxShW69B5IqLT7bazRmrVkHqBRBhKLBTX4TQ8eAHH7NIa/FCg5DQBSOqFlChGsVqHclkITC/UAe5DSAKfC3z8Um1D6huTsxW4HsdiaQOligvJ9DajWLoSsEbAsXD8UF6OndopTg/nYEUYzo3kcXR/D5JxA5dO7mh7oswcPzMgRg7mpWIUS/H0SOD6/PXMSosU7Ka0TA2GzlByXAgh1ZDgrPltX1LJCIq2K+dKHtlo8deK1ZTCND9NTM8s3piZY93De5PcMjVWWw/Q02lC1wnUVJSh88t1PvV1gwnObcuiEzVI8ldB6koYsuy4Iha3NJcbaDj2aPHhjyBRlUIVS5WsWrk47ocoZPI5JaTfbI+0OCFLjqS9mawWcFKol4vjbVjFf4zw/16m3+sf1vk78d+KOQtvMmYAAAAASUVORK5CYII="
@@ -451,7 +451,8 @@ def run_gui(selftest_dir=None):
     enable_dpi_awareness()
     import tkinter as tk
     from tkinter import ttk, messagebox, filedialog
-    from qc_ui import make_sort_table
+    from qc_ui import make_sort_table, make_range_input, SavedRanges, write_xlsx, write_xlsx_multi
+    import qc_report as R
     import qc_tabs
 
     cfg = load_settings()
@@ -461,14 +462,50 @@ def run_gui(selftest_dir=None):
     qc_tabs.apply_scaling(root)
     globe = tk.PhotoImage(data=GLOBE_PNG)
     q = queue.Queue()
-    EXAMPLES = ("VD: 192.168.1.1-254   |   192.168.1.10-192.168.2.50   |   10.0.0.0/24   |   "
-                "192.168.1.25, 192.168.5.1-100  (nhiều dải cách nhau dấu phẩy)")
-
-    def remember(history, value):
-        h = [value] + [x for x in history if x != value]
-        return h[:12]
+    EXAMPLES = ("VD:  192.168.10.11-18  # CCTV   |   10.0.0.0/24   |   192.168.1.10-192.168.2.50   |   "
+                "192.168.1.25, 192.168.5.1-100  (một dòng nhiều dải cách nhau dấu phẩy; dòng bắt đầu # là ghi chú)")
 
     SortTable = make_sort_table(tk, ttk, filedialog)
+    RangeInput = make_range_input(tk, ttk)
+    saved_ranges = SavedRanges(R.migrate_history(cfg), lambda items: save_settings({"saved_ranges": items}))
+    ALL_RANGES = "Tất cả dải"
+
+    def range_filter_bar(parent, hint, table, extra=None):
+        """Dòng gợi ý + bộ lọc theo Dải (combobox) phía trên bảng."""
+        f = ttk.Frame(parent)
+        f.pack(fill="x", pady=(8, 4))
+        ttk.Label(f, text=hint, foreground="#555").pack(side="left")
+        v = tk.StringVar(value=ALL_RANGES)
+        cb = ttk.Combobox(f, textvariable=v, width=22, state="readonly", values=[ALL_RANGES])
+        cb.pack(side="right")
+        ttk.Label(f, text="Lọc theo dải:").pack(side="right", padx=(12, 4))
+        if extra:
+            extra(f)
+
+        def apply(*_):
+            sel = v.get()
+            base = getattr(table, "base_filter", None)
+            table.filter = lambda r: (sel == ALL_RANGES or r.get("Dải") == sel) and (base is None or base(r))
+            table.render()
+        cb.bind("<<ComboboxSelected>>", apply)
+
+        def set_names(names):
+            cb.configure(values=[ALL_RANGES] + list(names))
+            if v.get() not in cb["values"]:
+                v.set(ALL_RANGES)
+            apply()
+        return set_names, apply
+
+    def ask_range_groups(rin):
+        try:
+            groups = R.parse_range_lines(rin.get_text())
+        except R.RangeError as e:
+            messagebox.showerror("Dải IP không hợp lệ", str(e))
+            return None
+        if not groups:
+            messagebox.showerror("Thiếu dải IP", "Nhập ít nhất một dải IP (hoặc tick một dải đã lưu).")
+            return None
+        return groups
 
     # ===================== THANH TRÊN: TÊN, PHIÊN BẢN, CẬP NHẬT, GIỚI THIỆU =====================
     header = ttk.Frame(root)
@@ -478,6 +515,8 @@ def run_gui(selftest_dir=None):
     b_about.pack(side="right", padx=(4, 0))
     b_upd = ttk.Button(header, text="⟳ Kiểm tra cập nhật")
     b_upd.pack(side="right")
+    b_sum = ttk.Button(header, text="📊 Xuất Excel tổng hợp")
+    b_sum.pack(side="right", padx=(0, 16))
     ttk.Label(header, textvariable=v_upd, foreground="#555").pack(side="right", padx=(0, 10))
     ttk.Label(header, text=APP_NAME.upper() + " – IP, MAC, Serial camera & Ping dải IP",
               font=("Segoe UI", 11, "bold")).pack(side="left")
@@ -489,17 +528,17 @@ def run_gui(selftest_dir=None):
     nb.add(t1, text="  Quét camera (ONVIF)  ")
     top = ttk.Frame(t1)
     top.pack(fill="x")
-    cam_hist = cfg.get("cam_history") or ["192.168.1.1-254"]
-    v_range = tk.StringVar(value=cfg.get("cam_range") or "192.168.1.1-254")
     v_ports = tk.StringVar(value=cfg.get("cam_ports") or DEFAULT_PORTS)
     v_status = tk.StringVar(value="Nhập dải IP và các tài khoản camera rồi bấm Quét.")
-    ttk.Label(top, text="Dải IP:").grid(row=0, column=0, sticky="w")
-    cb_range = ttk.Combobox(top, textvariable=v_range, values=cam_hist, width=46)
-    cb_range.grid(row=0, column=1, sticky="w", padx=4)
-    ttk.Label(top, text=EXAMPLES, foreground="#666", wraplength=420, justify="left").grid(
-        row=1, column=1, sticky="w", padx=4)
-    ttk.Label(top, text="Cổng ONVIF:").grid(row=2, column=0, sticky="w", pady=(6, 0))
-    ttk.Entry(top, textvariable=v_ports, width=48).grid(row=2, column=1, sticky="w", padx=4, pady=(6, 0))
+    ttk.Label(top, text="Dải IP\n(mỗi dòng 1 dải,\n# tên ở cuối dòng):", justify="left").grid(row=0, column=0, sticky="nw")
+    rin1 = RangeInput(top, saved_ranges, cfg.get("cam_range") or "192.168.1.1-254")
+    rin1.frame.grid(row=0, column=1, rowspan=2, sticky="nw", padx=4)
+    ttk.Label(top, text=EXAMPLES, foreground="#666", wraplength=560, justify="left").grid(
+        row=2, column=1, sticky="w", padx=4)
+    pf = ttk.Frame(top)
+    pf.grid(row=3, column=1, sticky="w", padx=4, pady=(4, 0))
+    ttk.Label(pf, text="Cổng ONVIF:").pack(side="left")
+    ttk.Entry(pf, textvariable=v_ports, width=30).pack(side="left", padx=4)
     ttk.Label(top, text="Tài khoản (mỗi dòng 1 tài khoản)\nuser:pass  |  user pass  |  user/pass").grid(
         row=0, column=2, rowspan=3, sticky="ne", padx=(16, 4))
     creds_box = tk.Text(top, width=30, height=5, font=("Consolas", 10))
@@ -513,20 +552,24 @@ def run_gui(selftest_dir=None):
     b_sort = ttk.Button(btns, text="↺ Sắp theo IP")
     for i, b in enumerate([b_scan, b_stop, b_save, b_sort]):
         b.grid(row=i // 2, column=i % 2, padx=3, pady=2, sticky="ew")
-    ttk.Label(t1, text="Bấm vào IP (biểu tượng quả cầu) để mở trang web. Bấm tiêu đề cột để sắp xếp – "
-                       "bấm thêm cột khác để sắp theo nhiều cột (vd bấm Model rồi bấm Hãng = theo Hãng, cùng hãng theo Model).",
-              foreground="#555").pack(fill="x", pady=(8, 4))
-    cam = SortTable(t1, CAM_COLUMNS, globe=globe, widths={"IP": 150, "MAC": 140, "Hãng": 100, "Model": 140, "Firmware": 160,
+    filter_box1 = ttk.Frame(t1)
+    filter_box1.pack(fill="x")
+    cam = SortTable(t1, CAM_COLUMNS, globe=globe, widths={"IP": 150, "Dải": 110, "MAC": 140, "Hãng": 100, "Model": 140, "Firmware": 160,
                                       "Serial": 180, "Hardware ID": 100, "Cổng ONVIF": 80,
                                       "Tài khoản": 140, "Trạng thái": 240})
+    cam_set_ranges, _ = range_filter_bar(
+        filter_box1, "Bấm vào IP (quả cầu) để mở web. Bấm tiêu đề cột để sắp xếp (bấm thêm cột = sắp nhiều cột).", cam)
     bar1 = ttk.Progressbar(t1, mode="determinate")
     bar1.pack(fill="x", pady=(6, 0))
     ttk.Label(t1, textvariable=v_status).pack(fill="x")
-    st1 = {"stop": None}
+    st1 = {"stop": None, "map": {}, "groups": []}
 
     def scan_start():
+        groups = ask_range_groups(rin1)
+        if groups is None:
+            return
+        ips = R.all_ips(groups)
         try:
-            ips = parse_ranges(v_range.get())
             ports = [int(p) for p in re.split(r"[,;\s]+", v_ports.get().strip()) if p]
             creds = parse_creds(creds_box.get("1.0", "end"))
         except Exception as e:
@@ -537,7 +580,8 @@ def run_gui(selftest_dir=None):
             return
         if len(ips) > 4096 and not messagebox.askyesno("Dải IP lớn", f"Sẽ quét {len(ips)} địa chỉ. Tiếp tục?"):
             return
-        cb_range["values"] = remember(list(cb_range["values"]), v_range.get().strip())
+        st1["map"], st1["groups"] = R.ip_map(groups), groups
+        cam_set_ranges([n for n, _ in groups])
         persist()
         cam.set_rows([])
         b_scan["state"], b_stop["state"], b_save["state"] = "disabled", "normal", "disabled"
@@ -560,7 +604,7 @@ def run_gui(selftest_dir=None):
             v_status.set("Đang dừng…")
 
     def cam_save():
-        p = cam.export("Danh sách camera", "DanhSachCamera_")
+        p = cam.export("Danh sách camera", "DanhSachCamera_")      # thứ tự + bộ lọc đang hiển thị, có cột Dải
         if p:
             v_status.set("Đã lưu: " + p)
 
@@ -574,8 +618,6 @@ def run_gui(selftest_dir=None):
     nb.add(t2, text="  Ping dải IP  ")
     top2 = ttk.Frame(t2)
     top2.pack(fill="x")
-    ping_hist = cfg.get("ping_history") or ["192.168.1.1-254"]
-    v_prange = tk.StringVar(value=cfg.get("ping_range") or "192.168.1.1-254")
     v_ptimeout = tk.StringVar(value=str(cfg.get("ping_timeout", 1000)))
     v_online = tk.BooleanVar(value=cfg.get("ping_only_seen", True))
     v_names = tk.BooleanVar(value=cfg.get("ping_names", False))
@@ -583,11 +625,10 @@ def run_gui(selftest_dir=None):
     v_interval = tk.StringVar(value=str(cfg.get("ping_interval", 5)))
     v_beep = tk.BooleanVar(value=cfg.get("ping_beep", True))
     v_pstatus = tk.StringVar(value="Nhập dải IP rồi bấm Ping.")
-    ttk.Label(top2, text="Dải IP:").grid(row=0, column=0, sticky="w")
-    cb_prange = ttk.Combobox(top2, textvariable=v_prange, values=ping_hist, width=46)
-    cb_prange.grid(row=0, column=1, sticky="w", padx=4)
-    ttk.Label(top2, text=EXAMPLES, foreground="#666", wraplength=420, justify="left").grid(
-        row=1, column=1, sticky="w", padx=4)
+    v_ponly = tk.BooleanVar(value=cfg.get("ping_export_online", False))
+    ttk.Label(top2, text="Dải IP\n(mỗi dòng 1 dải,\n# tên ở cuối dòng):", justify="left").grid(row=0, column=0, sticky="nw")
+    rin2 = RangeInput(top2, saved_ranges, cfg.get("ping_range") or "192.168.1.1-254")
+    rin2.frame.grid(row=0, column=1, rowspan=3, sticky="nw", padx=4)
     opt = ttk.Frame(top2)
     opt.grid(row=0, column=2, rowspan=3, sticky="nw", padx=(16, 0))
     ttk.Label(opt, text="Chờ tối đa (ms):").grid(row=0, column=0, sticky="w")
@@ -608,29 +649,36 @@ def run_gui(selftest_dir=None):
     p_sort = ttk.Button(btns2, text="↺ Sắp theo IP")
     for i, b in enumerate([p_go, p_stop, p_save, p_sort]):
         b.grid(row=i // 2, column=i % 2, padx=3, pady=2, sticky="ew")
-    ttk.Label(t2, text="Xanh = online, đỏ = mất kết nối. Bấm vào IP để mở web. Bấm tiêu đề cột để sắp xếp "
-                       "(vd bấm Trạng thái để đưa các IP mất kết nối lên đầu).",
-              foreground="#555").pack(fill="x", pady=(8, 4))
-    pt = SortTable(t2, PING_COLUMNS, globe=globe, widths={"IP": 150, "Trạng thái": 80, "Phản hồi (ms)": 100, "TB (ms)": 70,
+    filter_box2 = ttk.Frame(t2)
+    filter_box2.pack(fill="x")
+    pt = SortTable(t2, PING_COLUMNS, globe=globe, widths={"IP": 150, "Dải": 110, "Trạng thái": 80, "Phản hồi (ms)": 100, "TB (ms)": 70,
                                       "Mất (%)": 65, "Gửi/Nhận": 80, "TTL": 50, "MAC": 140,
                                       "Tên máy": 200, "Đổi trạng thái": 170},
                    row_tag=lambda r: "on" if r.get("Trạng thái") == "Online" else ("off" if r.get("_ever") else ""))
-    pt.filter = lambda r: (not v_online.get()) or r.get("_ever")
-    v_online.trace_add("write", lambda *a: pt.render())
+    pt.base_filter = lambda r: (not v_online.get()) or r.get("_ever")
+    pt.filter = pt.base_filter
+    ping_set_ranges, ping_apply = range_filter_bar(
+        filter_box2, "Xanh = online, đỏ = mất kết nối. Bấm IP để mở web. Bấm tiêu đề cột để sắp xếp.", pt,
+        extra=lambda f: ttk.Checkbutton(f, text="Xuất Excel chỉ IP online", variable=v_ponly).pack(side="right", padx=8))
+    v_online.trace_add("write", lambda *a: ping_apply())
     bar2 = ttk.Progressbar(t2, mode="determinate")
     bar2.pack(fill="x", pady=(6, 0))
     ttk.Label(t2, textvariable=v_pstatus).pack(fill="x")
-    st2 = {"stop": None}
+    st2 = {"stop": None, "map": {}, "groups": []}
 
     def ping_start():
+        groups = ask_range_groups(rin2)
+        if groups is None:
+            return
+        ips = R.all_ips(groups)
         try:
-            ips = parse_ranges(v_prange.get())
             tmo = int(v_ptimeout.get())
             interval = max(1.0, float(v_interval.get().replace(",", ".")))
         except Exception as e:
             messagebox.showerror("Dữ liệu không hợp lệ", str(e))
             return
-        cb_prange["values"] = remember(list(cb_prange["values"]), v_prange.get().strip())
+        st2["map"], st2["groups"] = R.ip_map(groups), groups
+        ping_set_ranges([n for n, _ in groups])
         persist()
         pt.set_rows([])
         p_go["state"], p_stop["state"], p_save["state"] = "disabled", "normal", "disabled"
@@ -661,9 +709,48 @@ def run_gui(selftest_dir=None):
             v_pstatus.set("Đang dừng…")
 
     def ping_save():
-        p = pt.export("Ping dải IP", "Ping_")
+        rows = [r for r in pt.visible() if not v_ponly.get() or r.get("Trạng thái") == "Online"]
+        if not rows:
+            return
+        p = filedialog.asksaveasfilename(defaultextension=".xlsx", filetypes=[("Excel", "*.xlsx")],
+                                         initialfile="Ping_" + dt.datetime.now().strftime("%Y%m%d_%H%M") + ".xlsx")
         if p:
+            write_xlsx(p, rows, PING_COLUMNS, "Ping dải IP")
             v_pstatus.set("Đã lưu: " + p)
+            try:
+                os.startfile(p)
+            except Exception:
+                pass
+
+    # ===================== EXCEL TỔNG HỢP (Ping + ONVIF, 5 sheet) =====================
+    def summary_groups():
+        out, seen = [], set()
+        for g in (st1["groups"], st2["groups"]):
+            for name, ips in g:
+                if name not in seen:
+                    seen.add(name)
+                    out.append((name, ips))
+        return out
+
+    def export_summary(path=None):
+        if not cam.rows and not pt.rows:
+            messagebox.showinfo("Xuất Excel tổng hợp", "Chưa có kết quả quét camera hay ping nào.")
+            return None
+        if path is None:
+            path = filedialog.asksaveasfilename(defaultextension=".xlsx", filetypes=[("Excel", "*.xlsx")],
+                                                initialfile=R.default_summary_name())
+            if not path:
+                return None
+        sheets = R.summary_sheets(cam.rows, pt.rows, summary_groups(), CAM_COLUMNS, PING_COLUMNS, APP_VERSION)
+        write_xlsx_multi(path, sheets)
+        if not selftest_dir:
+            try:
+                os.startfile(path)
+            except Exception:
+                pass
+        return path
+
+    b_sum["command"] = export_summary
 
     p_go["command"] = ping_start
     p_stop["command"] = ping_stop
@@ -673,6 +760,12 @@ def run_gui(selftest_dir=None):
     # ===================== TAB 3–5: HÌNH ẢNH & FOCUS, XEM & ĐIỀU KHIỂN, LIVE VIEW =====================
     app = qc_tabs.App(root, nb, cfg, SortTable, globe, selftest=bool(selftest_dir))
     app.build_tabs()
+    app.scan_ui = {"rin": rin1, "start": scan_start, "table": cam, "state": st1, "set_ranges": cam_set_ranges,
+                   "ports": v_ports, "creds": creds_box}
+    app.ping_ui = {"rin": rin2, "start": ping_start, "table": pt, "state": st2, "timeout": v_ptimeout,
+                   "only_seen": v_online}
+    app.export_summary = export_summary
+    app.saved_ranges = saved_ranges
     try:
         nb.select(int(cfg.get("tab", 0)))
     except Exception:
@@ -682,9 +775,9 @@ def run_gui(selftest_dir=None):
     def persist():
         save_settings({
             "geometry": root.geometry(), "tab": nb.index(nb.select()),
-            "cam_range": v_range.get().strip(), "cam_history": list(cb_range["values"]),
+            "cam_range": rin1.typed(),
             "cam_ports": v_ports.get().strip(), "cam_creds": protect(creds_box.get("1.0", "end").strip()),
-            "ping_range": v_prange.get().strip(), "ping_history": list(cb_prange["values"]),
+            "ping_range": rin2.typed(), "ping_export_online": v_ponly.get(),
             "ping_timeout": v_ptimeout.get().strip(), "ping_only_seen": v_online.get(),
             "ping_names": v_names.get(), "ping_loop": v_loop.get(), "ping_interval": v_interval.get().strip(),
             "ping_beep": v_beep.get(),
@@ -756,12 +849,15 @@ def run_gui(selftest_dir=None):
             while True:
                 kind, a = q.get_nowait()
                 if kind == "cam_row":
+                    a["Dải"] = st1["map"].get(a["IP"], "")
                     cam.add_row(a)
                     dirty = True
                 elif kind == "cam_prog":
                     bar1["maximum"], bar1["value"] = a[1], a[0]
                     v_status.set(f"Đang quét {a[0]}/{a[1]} địa chỉ… tìm thấy {len(cam.rows)} thiết bị")
                 elif kind == "cam_done":
+                    for r in a:
+                        r["Dải"] = st1["map"].get(r["IP"], "")
                     cam.set_rows(a)
                     ok = sum(1 for r in a if r.get("Serial"))
                     n_new = app.import_scan(a)
@@ -776,6 +872,8 @@ def run_gui(selftest_dir=None):
                         v_pstatus.set(f"Đang ping {d}/{t}…")
                 elif kind == "ping_round":
                     rows, n, off, on, loop = a
+                    for r in rows:
+                        r["Dải"] = st2["map"].get(r["IP"], "")
                     pt.set_rows(rows)
                     p_save["state"] = "normal"
                     online = sum(1 for r in rows if r.get("Trạng thái") == "Online")
@@ -842,29 +940,90 @@ def run_gui(selftest_dir=None):
 
 
 # ---------------------------------------------------------------- dòng lệnh
-def main():
-    # Bản .exe không có cửa sổ dòng lệnh: chuyển print sang "hư không" để khỏi lỗi
-    if sys.stdout is None:
-        sys.stdout = open(os.devnull, "w", encoding="utf-8")
-    if sys.stderr is None:
-        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+def _console():
+    """Bản .exe (--windowed) không có cửa sổ dòng lệnh: gắn vào console của cửa sổ đã gọi (nếu có) để in được,
+    không có thì chuyển print sang 'hư không'."""
+    if sys.stdout is None or sys.stderr is None:
+        attached = False
+        if IS_WIN:
+            try:
+                import ctypes
+                attached = bool(ctypes.windll.kernel32.AttachConsole(-1))
+            except Exception:
+                attached = False
+        for name in ("stdout", "stderr"):
+            if getattr(sys, name) is None:
+                try:
+                    setattr(sys, name, open("CONOUT$", "w", encoding="utf-8") if attached
+                            else open(os.devnull, "w", encoding="utf-8"))
+                except Exception:
+                    setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
     # Cửa sổ dòng lệnh Windows (cp1252/cp1258) không in được tiếng Việt -> ép UTF-8
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
+
+
+def _fetch_version_info(timeout=10):
+    req = urllib.request.Request(UPDATE_URL, headers={"User-Agent": "QuetCamera-updater", "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def update_cli(apply=False):
+    """--update-check: mã thoát 10 = có bản mới, 0 = đang mới nhất, 1 = lỗi.
+    --update-apply: tải, kiểm SHA-256, thay file exe đang chạy rồi chạy lại bằng --version (nhật ký %TEMP%\\quetcamera_update.log)."""
+    try:
+        info = _fetch_version_info()
+    except Exception as e:
+        print(f"Không đọc được thông tin cập nhật: {e}")
+        return 1
+    newer = APP_VERSION == "dev" or version_tuple(info.get("version")) > version_tuple(APP_VERSION)
+    print(f"Đang chạy: {APP_VERSION}")
+    print(f"Trên mạng: {info.get('version')}")
+    print(f"Có bản mới: {'có' if newer else 'không'}")
+    if not apply:
+        return 10 if newer else 0
+    if not newer:
+        print("Đang là bản mới nhất – không cần cập nhật.")
+        return 0
+    if not getattr(sys, "frozen", False):
+        print("--update-apply chỉ dùng với QuetCamera.exe.")
+        return 2
+    dest = os.path.dirname(sys.executable)
+    if not os.access(dest, os.W_OK):
+        dest = tempfile.gettempdir()
+    try:
+        new = download_update(info, dest, None)
+    except Exception as e:
+        print(f"Tải bản mới lỗi: {e}")
+        return 1
+    print(f"Đã tải và kiểm SHA-256: {new}")
+    schedule_replace(new, sys.executable, os.getpid(), restart_cmd=f'"{sys.executable}" --version')
+    print("Sẽ thay file khi chương trình thoát, rồi chạy lại bằng --version. Nhật ký: "
+          + os.path.join(tempfile.gettempdir(), "quetcamera_update.log"))
+    return 0
+
+
+def main():
+    _console()
     ap = argparse.ArgumentParser(description=f"{APP_NAME} {APP_VERSION} – {APP_AUTHOR} <{APP_EMAIL}>")
-    ap.add_argument("--range", help="Dải IP cần quét camera, vd 192.168.1.1-254")
+    ap.add_argument("--range", help="Dải IP cần quét camera, vd 192.168.1.1-254 (nhiều dải cách nhau dấu phẩy)")
+    ap.add_argument("--range-file", help="File dải IP: mỗi dòng một dải, '# tên' cuối dòng = tên dải")
     ap.add_argument("--cred", action="append", default=[], help="Tài khoản user:mật khẩu (lặp lại được)")
     ap.add_argument("--user", help="(cũ) user")
     ap.add_argument("--password", default="", help="(cũ) mật khẩu")
     ap.add_argument("--ports", default=DEFAULT_PORTS)
     ap.add_argument("--timeout", type=float, default=4.0)
-    ap.add_argument("--ping", help="Ping dải IP, vd 192.168.1.1-254")
+    ap.add_argument("--ping", nargs="?", const="", default=None,
+                    help="Ping dải IP, vd 192.168.1.1-254. Có cả --range/--range-file thì ping + ONVIF, ra Excel tổng hợp")
     ap.add_argument("--names", action="store_true", help="Tra tên máy khi ping")
     ap.add_argument("--out", help="File Excel kết quả (.xlsx)")
     ap.add_argument("--version", action="store_true")
+    ap.add_argument("--update-check", action="store_true", help="Kiểm tra bản mới (mã thoát 10 = có bản mới)")
+    ap.add_argument("--update-apply", action="store_true", help="Tải bản mới, thay exe đang chạy")
     ap.add_argument("--selftest", metavar="THU_MUC", help="Tự kiểm tra giao diện với camera giả, chụp ảnh vào thư mục")
     a = ap.parse_args()
     if a.selftest:
@@ -873,32 +1032,61 @@ def main():
     if a.version:
         print(APP_VERSION)
         return
-    if a.ping:
-        ips = parse_ranges(a.ping)
-        res = ping_sweep(ips, int(a.timeout * 250), a.names)
-        for r in res:
-            if r["Trạng thái"] == "Online":
-                print(" | ".join(str(r.get(c, "")) for c in PING_COLUMNS[1:]))
-        print(f"Online {sum(r['Trạng thái'] == 'Online' for r in res)}/{len(res)}")
-        if a.out:
-            write_xlsx(a.out, [r for r in res if r["Trạng thái"] == "Online"], PING_COLUMNS, "Ping dải IP")
-        return
-    if not a.range:
+    if a.update_check or a.update_apply:
+        sys.exit(update_cli(apply=a.update_apply))
+    import qc_report as R
+    from qc_ui import write_xlsx_multi
+    text = ""
+    if a.range_file:
+        with open(a.range_file, encoding="utf-8-sig") as f:
+            text = f.read()
+    if a.range:
+        text = (text + "\n" + a.range).strip()
+    if a.ping is None and not text:
         run_gui()
         return
-    creds = [split_cred(c) for c in a.cred]
-    if a.user is not None:
-        creds.insert(0, (a.user, a.password))
-    ips = parse_ranges(a.range)
-    ports = [int(p) for p in re.split(r"[,;\s]+", a.ports.strip()) if p]
-    print(f"Quét {len(ips)} địa chỉ, cổng {ports}, {len(creds)} tài khoản …")
-    res = scan(ips, ports, creds, a.timeout, on_progress=lambda d, t: print(f"\r  {d}/{t}", end="", flush=True))
-    print()
-    for r in res:
-        print(" | ".join(str(r.get(c, "")) for c in CAM_COLUMNS[1:]))
-    if a.out:
-        write_xlsx(a.out, res, CAM_COLUMNS, "Danh sách camera")
-        print("Đã lưu", a.out)
+    try:
+        cam_groups = R.parse_range_lines(text) if text else []
+        ping_groups = R.parse_range_lines(a.ping) if a.ping else ([] if a.ping is None else cam_groups)
+    except R.RangeError as e:
+        print("Dải IP không hợp lệ:", e)
+        sys.exit(2)
+    if a.ping is not None and not cam_groups and not ping_groups:
+        print("Thiếu dải IP cho --ping")
+        sys.exit(2)
+    ping_res, cam_res = [], []
+    if a.ping is not None:
+        pmap = R.ip_map(ping_groups)
+        ping_res = ping_sweep(R.all_ips(ping_groups), int(a.timeout * 250), a.names)
+        for r in ping_res:
+            r["Dải"] = pmap.get(r["IP"], "")
+        for r in ping_res:
+            if r["Trạng thái"] == "Online":
+                print(" | ".join(str(r.get(c, "")) for c in PING_COLUMNS[1:]))
+        print(f"Online {sum(r['Trạng thái'] == 'Online' for r in ping_res)}/{len(ping_res)}")
+    if cam_groups:
+        creds = [split_cred(c) for c in a.cred]
+        if a.user is not None:
+            creds.insert(0, (a.user, a.password))
+        ips = R.all_ips(cam_groups)
+        cmap = R.ip_map(cam_groups)
+        ports = [int(p) for p in re.split(r"[,;\s]+", a.ports.strip()) if p]
+        print(f"Quét {len(ips)} địa chỉ ({len(cam_groups)} dải), cổng {ports}, {len(creds)} tài khoản …")
+        cam_res = scan(ips, ports, creds, a.timeout, on_progress=lambda d, t: print(f"\r  {d}/{t}", end="", flush=True))
+        print()
+        for r in cam_res:
+            r["Dải"] = cmap.get(r["IP"], "")
+            print(" | ".join(str(r.get(c, "")) for c in CAM_COLUMNS[1:]))
+    if not a.out:
+        return
+    if ping_res and cam_res or len(cam_groups) > 1 or len(ping_groups) > 1:
+        groups = list({n: (n, ips) for n, ips in cam_groups + ping_groups}.values())
+        write_xlsx_multi(a.out, R.summary_sheets(cam_res, ping_res, groups, CAM_COLUMNS, PING_COLUMNS, APP_VERSION))
+    elif cam_res or cam_groups:
+        write_xlsx(a.out, cam_res, CAM_COLUMNS, "Danh sách camera")
+    else:
+        write_xlsx(a.out, [r for r in ping_res if r["Trạng thái"] == "Online"], PING_COLUMNS, "Ping dải IP")
+    print("Đã lưu", a.out)
 
 
 if __name__ == "__main__":

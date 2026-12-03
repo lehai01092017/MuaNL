@@ -416,3 +416,49 @@ class Runner:
         for x in t.windows:
             self._top(x)
         yield 0.5
+
+    def step_18_nhieu_dai_tong_hop(self):
+        import zipfile
+        su, pu = self.app.scan_ui, self.app.ping_ui
+        self.app.nb.select(0)
+        sr = self.app.saved_ranges
+        for text, name in (("127.0.0.21-22", "CCTV"), ("127.0.0.23", "AV"), ("127.0.0.24-25", "Khác")):
+            sr.add(text, name)
+        names = [it["name"] for it in sr.items]
+        tick = [names.index("CCTV"), names.index("AV")]
+        su["rin"].set_text("")
+        su["rin"].tick(tick)                                   # tick 2 trong 3 dải đã lưu
+        su["ports"].set(",".join(str(m.port) for m in self.mocks))
+        su["creds"].delete("1.0", "end")
+        su["creds"].insert("1.0", "admin:test123")
+        expect(su["rin"].v_count.get() == "2 dải, 3 địa chỉ", "dòng đếm: " + su["rin"].v_count.get())
+        su["start"]()
+        cam = su["table"]
+        yield from self.wait_until(lambda: len(cam.rows) == 3 and all(r.get("Dải") for r in cam.rows)
+                                   and str(self.app.root.nametowidget(".").focus_get()) is not None, timeout=60,
+                                   msg=f"quét 2 dải: {len(cam.rows)} dòng")
+        yield 1.0
+        ips = sorted(r["IP"] for r in cam.rows)
+        expect(ips == ["127.0.0.21", "127.0.0.22", "127.0.0.23"], f"chỉ quét IP của 2 dải đã tick: {ips}")
+        dai = {r["IP"]: r["Dải"] for r in cam.rows}
+        expect(dai["127.0.0.21"] == "CCTV" and dai["127.0.0.23"] == "AV", f"cột Dải sai: {dai}")
+        expect(all(str(r.get("Trạng thái", "")).startswith("OK") for r in cam.rows), "camera giả phải OK")
+        self.app.nb.select(1)
+        pu["rin"].set_text("")
+        pu["rin"].tick(tick)
+        pu["only_seen"].set(False)
+        pu["start"]()
+        yield from self.wait_until(lambda: len(pu["table"].rows) == 3, timeout=30, msg="ping 2 dải chưa xong")
+        yield 1.0
+        path = os.path.join(self.out, "tong_hop.xlsx")
+        if os.path.exists(path):
+            os.remove(path)
+        self.app.export_summary(path)
+        expect(os.path.exists(path), "không xuất được Excel tổng hợp")
+        with zipfile.ZipFile(path) as z:
+            sheets = [n for n in z.namelist() if n.startswith("xl/worksheets/sheet")]
+            blob = b"".join(z.read(n) for n in z.namelist())
+        expect(len(sheets) == 5, f"Excel tổng hợp có {len(sheets)} sheet")
+        expect(b"test123" not in blob, "Excel tổng hợp có mật khẩu!")
+        self.app.nb.select(0)
+        yield 0.5

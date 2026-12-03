@@ -170,3 +170,9 @@ def test_layout_keeps_zoom_and_rel():
     n = L.normalize_layout(d)
     assert n["name"] == "A" and n["windows"][0]["cells"][0]["zoom"]["z"] == 3 and n["windows"][1]["rel"] == [.1, .1, .5, .5]
     assert L.clean_cells([{"ip": "x", "zoom": {"z": 1}}], 1)[0] == {"ip": "x", "stream": "auto"}
+
+
+def test_geom_negative_coordinates():
+    import qc_tabs
+    assert qc_tabs.geom(1920, -57, 1920, 1080) == "1920x1080+1920+-57"     # không phải "-57" (= cách mép dưới)
+    assert qc_tabs.geom(-1280, 0, 800, 600) == "800x600+-1280+0"

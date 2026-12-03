@@ -33,6 +33,11 @@ def yes_no(v):
     return "có" if v else "không"
 
 
+def geom(x, y, w, h):
+    """Chuỗi geometry Tk. Toạ độ âm phải viết '+-57' ('-57' nghĩa là cách mép dưới/phải màn hình!)."""
+    return f"{int(w)}x{int(h)}+{int(x)}+{int(y)}"
+
+
 def init_sash(pw, frac):
     """Đặt vị trí thanh chia lần đầu khi PanedWindow đã có kích thước thật (tab vừa hiện)."""
     state = {"done": False}
@@ -1082,7 +1087,7 @@ class DetachedWindow:
     # --- vị trí / màn hình ---
     def _set_geom(self, r):
         x, y, w, h = (int(v) for v in r)
-        self.top.geometry(f"{max(w, 200)}x{max(h, 150)}{x:+d}{y:+d}")
+        self.top.geometry(geom(x, y, max(w, 200), max(h, 150)))
 
     def rect(self):
         """Vùng cửa sổ hiện tại (pixel thật): toạ độ góc + kích thước phần trong."""
@@ -1124,7 +1129,7 @@ class DetachedWindow:
     # --- toàn màn hình (đúng rcMonitor của màn hình đang đứng) ---
     def _apply_full_rect(self, mon):
         x, y, w, h = mon["rect"]
-        self.top.geometry(f"{w}x{h}{x:+d}{y:+d}")
+        self.top.geometry(geom(x, y, w, h))
         self.full_monitor = mon["name"]
         self.top.lift()
         self.top.focus_force()

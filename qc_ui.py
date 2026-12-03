@@ -5,6 +5,7 @@ import datetime as dt
 import ipaddress
 import os
 import queue
+import re
 import threading
 import webbrowser
 import zipfile
@@ -44,31 +45,38 @@ def sort_rows(rows, keys, numeric=NUMERIC_COLS):
 
 
 # ---------------------------------------------------------------- xuất Excel (.xlsx, không cần thư viện)
-def write_xlsx(path, rows, columns, title="Danh sách"):
-    def cell(ref, v, s=0):
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            return f'<c r="{ref}" s="{s}"><v>{v}</v></c>'
-        return f'<c r="{ref}" s="{s}" t="inlineStr"><is><t xml:space="preserve">{escape(str(v))}</t></is></c>'
+def _col(i):
+    s, i = "", i + 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
 
-    def col(i):
-        s, i = "", i + 1
-        while i:
-            i, r = divmod(i - 1, 26)
-            s = chr(65 + r) + s
-        return s
+
+def _sheet_xml(rows, columns):
+    def cell(ref, v, st=0):
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return f'<c r="{ref}" s="{st}"><v>{v}</v></c>'
+        return f'<c r="{ref}" s="{st}" t="inlineStr"><is><t xml:space="preserve">{escape(str(v))}</t></is></c>'
 
     data = [columns] + [[i + 1] + [r.get(c, "") for c in columns[1:]] for i, r in enumerate(rows)]
     widths = [max(6, min(40, max(len(str(row[ci])) for row in data) + 2)) for ci in range(len(columns))]
-    last = f"{col(len(columns) - 1)}{len(data)}"
-    sheet = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-             '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>']
-    sheet += [f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths)]
-    sheet.append("</cols><sheetData>")
+    last = f"{_col(len(columns) - 1)}{len(data)}"
+    out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+           '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+           '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>']
+    out += [f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths)]
+    out.append("</cols><sheetData>")
     for ri, row in enumerate(data):
-        sheet.append(f'<row r="{ri + 1}">' + "".join(cell(f"{col(ci)}{ri + 1}", v, 1 if ri == 0 else 0)
-                                                    for ci, v in enumerate(row)) + "</row>")
-    sheet.append(f'</sheetData><autoFilter ref="A1:{last}"/></worksheet>')
+        out.append(f'<row r="{ri + 1}">' + "".join(cell(f"{_col(ci)}{ri + 1}", v, 1 if ri == 0 else 0)
+                                                 for ci, v in enumerate(row)) + "</row>")
+    out.append(f'</sheetData><autoFilter ref="A1:{last}"/></worksheet>')
+    return "".join(out), len(data)
+
+
+def write_xlsx_multi(path, sheets):
+    """Một file nhiều sheet: sheets = [(tên, cột, dòng)]. Mỗi sheet: hàng tiêu đề đóng băng + autofilter.
+    Cột đầu luôn là STT (đánh số tự động)."""
     styles = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
               '<fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>'
               '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
@@ -78,7 +86,15 @@ def write_xlsx(path, rows, columns, title="Danh sách"):
               '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
               '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
               '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
-    t = escape(title[:31])
+    names, used = [], set()
+    for name, _, _ in sheets:
+        n = re.sub(r"[\\/?*\[\]:]", "_", str(name))[:31] or "Sheet"
+        base, k = n, 2
+        while n.lower() in used:
+            n = f"{base[:28]}_{k}"
+            k += 1
+        used.add(n.lower())
+        names.append(n)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -86,21 +102,34 @@ def write_xlsx(path, rows, columns, title="Danh sách"):
                    '<Default Extension="xml" ContentType="application/xml"/>'
                    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
                    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-                   '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+                   + "".join(f'<Override PartName="/xl/worksheets/sheet{i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                             for i in range(len(sheets))) + "</Types>")
         z.writestr("_rels/.rels",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        defined = []
+        rels = []
+        for i, (name, columns, rows) in enumerate(sheets):
+            xml, nrows = _sheet_xml(rows, columns)
+            z.writestr(f"xl/worksheets/sheet{i + 1}.xml", xml)
+            t = escape(names[i])
+            defined.append(f'<definedName name="_xlnm._FilterDatabase" localSheetId="{i}" hidden="1">'
+                           f"'{t}'!$A$1:${_col(len(columns) - 1)}${nrows}</definedName>")
+            rels.append(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i + 1}.xml"/>')
+        rels.append(f'<Relationship Id="rId{len(sheets) + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>')
         z.writestr("xl/workbook.xml",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
                    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
-                   f'<sheet name="{t}" sheetId="1" r:id="rId1"/></sheets>'
-                   f'<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">\'{t}\'!$A$1:${col(len(columns) - 1)}${len(data)}</definedName></definedNames></workbook>')
+                   + "".join(f'<sheet name="{escape(n)}" sheetId="{i + 1}" r:id="rId{i + 1}"/>' for i, n in enumerate(names))
+                   + "</sheets><definedNames>" + "".join(defined) + "</definedNames></workbook>")
         z.writestr("xl/_rels/workbook.xml.rels",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-                   '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+                   + "".join(rels) + "</Relationships>")
         z.writestr("xl/styles.xml", styles)
-        z.writestr("xl/worksheets/sheet1.xml", "".join(sheet))
+
+
+def write_xlsx(path, rows, columns, title="Danh sách"):
+    write_xlsx_multi(path, [(title, columns, rows)])
 
 
 # ---------------------------------------------------------------- chọn / bỏ chọn (logic thuần, test được)
@@ -435,3 +464,150 @@ def add_camera_dialog(tk, ttk, root, on_ok):
     win.bind("<Return>", lambda e: ok())
     win.grab_set()
     return win
+
+
+# ---------------------------------------------------------------- nhập nhiều dải IP + dải đã lưu (dùng chung 2 tab)
+class SavedRanges:
+    """Danh sách dải đã lưu [{text, name}] dùng chung cho tab Quét và tab Ping (lưu trong settings)."""
+
+    def __init__(self, items, save_fn=None):
+        self.items = [dict(text=i.get("text", ""), name=i.get("name", "")) for i in (items or []) if i.get("text")]
+        self.save_fn = save_fn
+        self._listeners = []
+
+    def subscribe(self, fn):
+        self._listeners.append(fn)
+
+    def _changed(self):
+        if self.save_fn:
+            self.save_fn(self.items)
+        for fn in list(self._listeners):
+            try:
+                fn()
+            except Exception:
+                pass
+
+    def add(self, text, name=""):
+        text = text.strip()
+        if not text:
+            return
+        for it in self.items:
+            if it["text"] == text:
+                it["name"] = name or it["name"]
+                break
+        else:
+            self.items.append({"text": text, "name": name})
+        self._changed()
+
+    def remove(self, idxs):
+        self.items = [it for i, it in enumerate(self.items) if i not in set(idxs)]
+        self._changed()
+
+
+def make_range_input(tk, ttk):
+    from qc_report import range_summary, saved_line
+
+    class RangeInput:
+        """Ô nhiều dòng (mỗi dòng một dải, '# tên' cuối dòng) + dòng đếm sống + danh sách dải đã lưu có ô tick."""
+
+        def __init__(self, parent, saved, text="", height=5):
+            self.saved = saved
+            self.checked = set()
+            self.frame = ttk.Frame(parent)
+            left = ttk.Frame(self.frame)
+            left.grid(row=0, column=0, sticky="nw")
+            box = ttk.Frame(left)
+            box.pack(anchor="w")
+            self.text = tk.Text(box, width=40, height=height, font=("Consolas", 10), undo=True)
+            sb = ttk.Scrollbar(box, orient="vertical", command=self.text.yview)
+            self.text.configure(yscrollcommand=sb.set)
+            self.text.pack(side="left")
+            sb.pack(side="left", fill="y")
+            self.text.insert("1.0", text)
+            self.v_count = tk.StringVar()
+            self.lbl = tk.Label(left, textvariable=self.v_count, anchor="w", justify="left", wraplength=360,
+                                fg="#555")
+            self.lbl.pack(anchor="w", fill="x")
+            self.text.bind("<KeyRelease>", lambda e: self.update_count())
+            self.text.bind("<<Paste>>", lambda e: self.text.after(10, self.update_count))
+            right = ttk.Frame(self.frame)
+            right.grid(row=0, column=1, sticky="nw", padx=(8, 0))
+            ttk.Label(right, text="Dải đã lưu (tick để quét cùng):").pack(anchor="w")
+            tf = ttk.Frame(right)
+            tf.pack(anchor="w")
+            self.tv = ttk.Treeview(tf, columns=("chk", "name", "text"), show="headings", height=height - 1,
+                                   selectmode="extended")
+            for c, t, w in (("chk", "☑", 30), ("name", "Tên", 80), ("text", "Dải", 170)):
+                self.tv.heading(c, text=t)
+                self.tv.column(c, width=w, anchor="center" if c == "chk" else "w", stretch=c == "text")
+            sb2 = ttk.Scrollbar(tf, orient="vertical", command=self.tv.yview)
+            self.tv.configure(yscrollcommand=sb2.set)
+            self.tv.pack(side="left")
+            sb2.pack(side="left", fill="y")
+            self.tv.bind("<ButtonRelease-1>", self._click)
+            self.tv.heading("chk", command=lambda: self.set_all(len(self.checked) < len(self.saved.items)))
+            bf = ttk.Frame(right)
+            bf.pack(anchor="w", pady=(2, 0))
+            for txt, fn in (("Chọn tất cả", lambda: self.set_all(True)), ("Bỏ chọn", lambda: self.set_all(False)),
+                            ("Lưu dải này", self.save_current), ("Xoá", self.delete_selected)):
+                ttk.Button(bf, text=txt, command=fn).pack(side="left", padx=(0, 2))
+            saved.subscribe(self.refresh)
+            self.refresh()
+
+        # --- dữ liệu ---
+        def typed(self):
+            return self.text.get("1.0", "end").strip()
+
+        def get_text(self):
+            """Nội dung ô nhập + các dải đã lưu đang tick."""
+            lines = [self.typed()] + [saved_line(it) for i, it in enumerate(self.saved.items) if i in self.checked]
+            return "\n".join(l for l in lines if l)
+
+        def set_text(self, t):
+            self.text.delete("1.0", "end")
+            self.text.insert("1.0", t)
+            self.update_count()
+
+        def update_count(self):
+            msg, err = range_summary(self.get_text())
+            self.v_count.set(msg if msg != "0 dải, 0 địa chỉ" else "Chưa nhập dải IP")
+            self.lbl.configure(fg="#C62828" if err else "#555")
+            return not err
+
+        # --- danh sách đã lưu ---
+        def refresh(self):
+            self.checked = {i for i in self.checked if i < len(self.saved.items)}
+            self.tv.delete(*self.tv.get_children())
+            for i, it in enumerate(self.saved.items):
+                self.tv.insert("", "end", iid=str(i), values=("☑" if i in self.checked else "☐", it["name"], it["text"]))
+            self.update_count()
+
+        def _click(self, e):
+            item = self.tv.identify_row(e.y)
+            if item and self.tv.identify_column(e.x) == "#1":
+                i = int(item)
+                self.checked.symmetric_difference_update({i})
+                self.refresh()
+
+        def set_all(self, on):
+            self.checked = set(range(len(self.saved.items))) if on else set()
+            self.refresh()
+
+        def tick(self, idxs):
+            self.checked = set(idxs)
+            self.refresh()
+
+        def save_current(self):
+            for raw in self.typed().splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                body, _, name = line.partition("#")
+                self.saved.add(body.strip(), name.strip())
+
+        def delete_selected(self):
+            sel = [int(i) for i in self.tv.selection()]
+            if sel:
+                self.saved.remove(sel)
+
+    return RangeInput
