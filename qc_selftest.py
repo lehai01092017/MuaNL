@@ -817,10 +817,30 @@ class Runner:
         t.cell_editor[1].set("H.264")
         t._close_cell(commit=True)
         expect(t.groups[0]["codec"] == "H.264", "chưa đổi chuẩn nén")
-        t.edit_cell("0", "resolution")                   # để mở cho ảnh chụp
+        # bấm 1 lần vào ô Độ phân giải -> ô sửa đúng khung ô + danh sách giá trị tự mở
+        x, y, w, h = t.tv.bbox("0", "resolution")
+        t.tv.event_generate("<Button-1>", x=x + 10, y=y + h // 2)
         yield 0.4
+        expect(t.cell_editor and t.cell_editor[3] == "resolution", "bấm 1 lần chưa mở ô sửa")
+        wdg = t.cell_editor[0]
+        expect(abs(wdg.winfo_width() - w) <= 2, f"ô sửa rộng {wdg.winfo_width()} khác ô {w}")
+        pop = wdg.tk.eval(f"ttk::combobox::PopdownWindow {wdg}")
+        expect(wdg.tk.eval(f"winfo ismapped {pop}") == "1", "danh sách giá trị chưa tự mở")
         self.shot_window = self.root
+        yield 0.3
         self._restore_geo = old_geo
+
+    def step_33_luu_tru_chon_gia_tri(self):
+        t = self.app.tabs["storage"]
+        wdg = t.cell_editor[0]
+        pop = wdg.tk.eval(f"ttk::combobox::PopdownWindow {wdg}")
+        wdg.tk.call("ttk::combobox::Unpost", wdg)
+        t.cell_editor[1].set("4MP (2560x1440)")
+        wdg.event_generate("<<ComboboxSelected>>")
+        yield 0.3
+        expect(t.groups[0]["resolution"] == "4MP (2560x1440)", "chọn giá trị chưa lưu")
+        expect(t.cell_editor is None, "ô sửa chưa đóng sau khi chọn")
+        self.root.geometry(getattr(self, "_restore_geo", "1366x768"))
 
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:

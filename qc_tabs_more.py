@@ -41,8 +41,8 @@ class StorageTab:
         # ---- trái: nhóm camera ----
         left = ttk.Frame(pw)
         pw.add(left, weight=3)
-        ttk.Label(left, text="Nhóm camera (cùng độ phân giải / chuẩn nén / chế độ ghi). NHẤP ĐÚP một ô để sửa trực tiếp "
-                             "(Enter = lưu, Esc = huỷ) hoặc sửa ở khung bên dưới. 'Mbps/cam' = 0: app ước tính theo độ "
+        ttk.Label(left, text="Nhóm camera (cùng độ phân giải / chuẩn nén / chế độ ghi). BẤM vào một ô để sửa / chọn giá trị "
+                             "trực tiếp (Enter = lưu, Esc = huỷ) hoặc sửa ở khung bên dưới. 'Mbps/cam' = 0: app ước tính theo độ "
                              "phân giải, chuẩn nén, FPS, chất lượng.", foreground="#555",
                   wraplength=640, justify="left").pack(fill="x")
         tf = ttk.Frame(left)
@@ -56,7 +56,7 @@ class StorageTab:
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tv.bind("<<TreeviewSelect>>", lambda e: self._load_editor())
-        self.tv.bind("<Double-1>", self._on_double)
+        self.tv.bind("<Button-1>", self._on_click)           # bấm 1 lần vào ô = sửa / chọn giá trị luôn
         self.cell_editor = None
 
         ed = ttk.LabelFrame(left, text="Sửa nhóm đang chọn / thêm nhóm mới", padding=6)
@@ -148,12 +148,14 @@ class StorageTab:
                 "fps": [1, 5, 8, 10, 12, 15, 20, 25, 30], "quality": "QUALITY", "bitrate": None, "hours": None,
                 "activity": None}
 
-    def _on_double(self, e):
+    def _on_click(self, e):
+        if self.tv.identify_region(e.x, e.y) != "cell":
+            return
         iid, col = self.tv.identify_row(e.y), self.tv.identify_column(e.x)
         if iid and col:
             key = self.tv["columns"][int(col[1:]) - 1]
-            self.edit_cell(iid, key)
-        return "break"
+            if key in self.EDITABLE:
+                self.tv.after_idle(lambda: self.edit_cell(iid, key))   # sau khi Treeview chọn dòng xong
 
     def edit_cell(self, iid, key):
         """Mở ô sửa đè lên ô (iid, key). Trả widget (None nếu cột không sửa được)."""
@@ -179,8 +181,10 @@ class StorageTab:
         else:
             wdg = ttk.Entry(self.tv, textvariable=v)
             wdg.select_range(0, "end")
-        wdg.place(x=x, y=y, width=max(w, 150 if vals is not None else w), height=h)
+        wdg.place(x=x, y=y, width=w, height=h)               # đúng khung ô, không tràn sang ô bên
         wdg.focus_set()
+        if vals is not None:                                  # mở sẵn danh sách giá trị, không cần bấm nút sổ
+            wdg.after(30, lambda: self._post(wdg))
         wdg.bind("<Return>", lambda e: self._close_cell(commit=True))
         wdg.bind("<KP_Enter>", lambda e: self._close_cell(commit=True))
         wdg.bind("<Escape>", lambda e: self._close_cell(commit=False))
@@ -188,13 +192,20 @@ class StorageTab:
         self.cell_editor = (wdg, v, iid, key)
         return wdg
 
+    def _post(self, wdg):
+        try:
+            if self.cell_editor and self.cell_editor[0] is wdg:
+                wdg.tk.call("ttk::combobox::Post", wdg)
+        except tk.TclError:
+            pass
+
     def _focus_out(self, wdg):
         if self.cell_editor and self.cell_editor[0] is wdg:
             try:
                 f = str(self.tv.focus_get() or "")
             except (tk.TclError, KeyError):
                 f = ""
-            if not f.startswith(str(wdg)):            # danh sách thả xuống của combobox vẫn tính là đang sửa
+            if f and not f.startswith(str(wdg)):     # danh sách thả xuống vẫn tính là đang sửa; chuyển app khác: giữ
                 self._close_cell(commit=True)
 
     def _close_cell(self, commit=True):
