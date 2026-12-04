@@ -10,8 +10,7 @@
 - Exe thử: `dist_nguon_man_hinh3\QuetCamera.exe` (chưa mở chạy thử exe; đã kiểm bằng mã nguồn).
 
 ## Cập nhật
-- 05/12/2026 · nhánh `feat/nguon-man-hinh`, commit code 893de9a (+ commit bàn giao này). Đã push.
-- `quet-camera` = v2.4 (Video Wall 29 mẫu) – không đổi trong phiên này.
+- 05/12/2026 · `quet-camera` = v2.5: gộp `feat/nguon-man-hinh` (code 893de9a, phát hành bf41ab0, merge 68dff9f).
 - Kiểm tra: `python -m pytest -q -p no:cacheprovider` → 222 đạt, 2 bỏ qua; `python QuetCamera.py --selftest <thư mục>`
   → 45/45 bước đạt.
 
