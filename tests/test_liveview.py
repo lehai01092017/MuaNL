@@ -295,3 +295,11 @@ def test_wall_stream_choice():
     pip = L.wall_preset("1 ô + PIP góc phải dưới")
     assert L.wall_stream(pip, 0) == "main" and L.wall_stream(pip, 1) == "sub"       # PIP nhỏ: luồng phụ
     assert L.wall_stream(L.wall_grid(2, 2), 0) == "main" and L.wall_stream(L.wall_grid(4, 4), 0) == "sub"
+
+
+def test_tile_title():
+    assert L.tile_title(0, {"kind": "source", "model": "USB2.0 PC CAMERA"}, "webcam:USB2.0 PC CAMERA") == \
+        "Nguồn 1: USB2.0 PC CAMERA"
+    assert L.tile_title(4, {"ip": "192.168.1.64", "model": "DS-2CD"}, "192.168.1.64") == "Nguồn 5: 192.168.1.64"
+    assert L.tile_title(1, {"name": "Cổng chính"}, "10.0.0.5") == "Nguồn 2: Cổng chính"
+    assert L.tile_title(2, None, "1.2.3.4") == "Nguồn 3: 1.2.3.4"

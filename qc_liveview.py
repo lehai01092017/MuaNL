@@ -256,6 +256,17 @@ def wall_new_tile(tiles):
             "z": max([t.get("z", 0) for t in tiles] or [-1]) + 1}
 
 
+def tile_title(idx, info, ip):
+    """Nhãn góc trái trên của ô: 'Nguồn N: <tên>' – nguồn OBS / webcam / video / màn hình dùng tên đặt,
+    camera dùng tên đặt (nếu có) hoặc IP."""
+    info = info or {}
+    if info.get("kind") == "source":
+        name = info.get("model") or ip
+    else:
+        name = info.get("name") or ip
+    return f"Nguồn {idx + 1}: {name}"
+
+
 def level_db(level):
     import math
     return 20 * math.log10(level) if level > 1e-5 else -100.0
@@ -1597,10 +1608,7 @@ def make_live_grid(tk):
                         canvas[y:y + ch, x:x + cw] = img
                         self.last_frames[idx] = time.time()
                         if not self.single:
-                            src = info.get("kind") == "source"          # nguồn OBS / webcam: hiện tên, không hiện mã
-                            name = (info.get("model") or cell["ip"]) if src else cell["ip"]
-                            texts.append((x + 6, y + 4, name + ("" if small or src
-                                                                else f"  {self.stream_of(idx)}"),
+                            texts.append((x + 6, y + 4, tile_title(idx, info, cell["ip"]),
                                           (255, 255, 255), 10 if small else 12, "la"))
                     else:
                         canvas[y:y + ch, x:x + cw] = (30, 18, 18)
@@ -1624,8 +1632,9 @@ def make_live_grid(tk):
                         cv2.rectangle(canvas, (x, y), (x + cw - 1, y + ch - 1), col, 2 if sel else 1)
                         for hx, hy in ((x, y), (x + cw - 1, y), (x, y + ch - 1), (x + cw - 1, y + ch - 1)):
                             cv2.rectangle(canvas, (hx - 4, hy - 4), (hx + 4, hy + 4), col, -1)
-                        texts.append((x + cw // 2, y + ch - 14, f"Ô {idx + 1}", (0, 200, 255) if sel else (200, 200, 200),
-                                      11, "mm"))
+                        if not cell:                    # ô trống khi sửa Wall: vẫn hiện số nguồn ở góc trái trên
+                            texts.append((x + 6, y + 4, f"Nguồn {idx + 1}: (trống)",
+                                          (0, 200, 255) if sel else (200, 200, 200), 11, "la"))
             if self.wall is not None and self.wall_edit and self._drag and self._drag[0] == "wall" and self.zoom is None:
                 i = self._drag[1]
                 gx, gy = wall_guides(self.wall[i], [t for k, t in enumerate(self.wall) if k != i])
