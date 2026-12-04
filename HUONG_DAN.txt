@@ -53,7 +53,7 @@ Tác giả: Hailm – hai.le@tnnsi.vn
        (giờ trên hình sai dù đồng hồ đúng). Giờ / NTP cũ được ghi vào backup\<IP>_time_<ngày_giờ>.json.
        Xong tự Kiểm lại. Tài khoản cần quyền Admin/Operator.
 
-3. TAB "PING DẢI IP"
+3. TAB "PING VÀ TÌM KIẾM" – thẻ "Ping dải IP" (như trước) + thẻ "Bắt & lọc gói tin"
    - Nhập dải IP, bấm "Ping": Online/Offline, phản hồi (ms), TB (ms), Mất (%), Gửi/Nhận, TTL, MAC, tên máy.
    - PING LIÊN TỤC ĐỂ THEO DÕI: tick "Ping liên tục, mỗi … giây" rồi bấm Ping; chạy đến khi bấm Dừng.
        + Dòng XANH = đang online, dòng ĐỎ = đang mất kết nối.
@@ -63,6 +63,26 @@ Tác giả: Hailm – hai.le@tnnsi.vn
    - "Ẩn IP chưa từng online": bỏ tick để xem cả các IP không có thiết bị.
    - "Tra tên máy": lấy tên máy tính/thiết bị (chậm hơn).
    - Có cột "Dải" và "Lọc theo dải" như tab Quét. Tick "Xuất Excel chỉ IP online" nếu chỉ cần IP đang online.
+
+3a. THẺ "BẮT & LỌC GÓI TIN" (trong tab Ping và Tìm kiếm) – tìm thiết bị theo IP, MAC, tên… giống Wireshark
+   - CÓ NPCAP (driver của Wireshark, cài từ npcap.com): bắt toàn bộ gói tin trên card mạng đã chọn – thấy ARP, DHCP,
+     LLDP… và MAC của mọi thiết bị cùng mạng. Ô "Lọc khi bắt (BPF)" tuỳ chọn, cú pháp như Wireshark (vd: host 192.168.1.64).
+     "💾 Lưu .pcap" mở lại được bằng Wireshark.
+   - CHƯA CÓ NPCAP -> chế độ NGHE + DÒ (không cần cài, không cần quyền Admin): app nghe các cổng quảng bá
+     (Hikvision SADP 37020, ONVIF 3702, SSDP 1900, mDNS 5353, Dahua 37810) và gửi gói dò để camera / đầu ghi TỰ KHAI
+     IP, MAC, model, serial, firmware – kể cả thiết bị đang ở DẢI IP KHÁC (vd camera mới còn IP mặc định 192.168.1.64).
+     "📡 Gửi gói dò" gửi lại lúc nào cũng được. "📋 Thêm bảng ARP máy này" thêm cặp IP–MAC máy tính đang biết.
+   - "📂 Mở file .pcap…": mở file .pcap / .pcapng đã bắt bằng Wireshark để lọc, tìm thiết bị.
+   - LỌC / TÌM: gõ rồi Enter. Ô xanh = đúng, ô đỏ + câu báo lỗi = sai cú pháp. Ví dụ:
+       192.168.1.64            gói có IP này (nguồn, đích hoặc thiết bị tự khai)
+       bc:ad:28                MAC bắt đầu bằng bc:ad:28 (lọc theo hãng)
+       ip==192.168.1.0/24      cả dải · ip.src== / ip.dst==  · mac== / eth.src== / eth.dst==
+       arp · dhcp · sadp · onvif · ssdp · rtsp · http · lldp · icmp · tcp · udp
+       tcp.port==554 · udp.port==37020 · frame.len>1000
+       sadp or onvif · not arp · (arp or dhcp) and bc:ad:28 · chữ bất kỳ (tên, model, hãng)
+     Nút nhanh: Camera tự khai · ARP · DHCP · RTSP / HTTP · Bỏ lọc.
+   - Bảng "Thiết bị phát hiện": MAC, IP, hãng (theo MAC), tên / model, giao thức, số gói. Bấm 1 dòng = lọc gói của
+     thiết bị đó. Bấm 1 gói = xem chi tiết + mã hex. "📊 Xuất Excel" gồm 2 sheet Thiết bị + Gói tin (đang lọc).
 
 3b. "📊 XUẤT EXCEL TỔNG HỢP" (nút ở thanh trên cùng, dùng được từ mọi tab)
    - Một file nhiều sheet, tên mặc định QuetCamera_TongHop_<năm tháng ngày_giờ phút>.xlsx:

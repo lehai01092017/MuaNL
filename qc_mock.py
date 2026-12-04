@@ -578,3 +578,46 @@ def start_mock_set(folder, host_base="127.0.0.", first=21):
                        model="FE-360" if label == "FISHEYE" else None)
         cams.append(c.start())
     return cams
+
+
+# ---------------------------------------------------------------- gói tin mẫu cho thẻ "Bắt & lọc gói tin"
+SAMPLE_CAM_MAC, SAMPLE_PC_MAC = "BC:AD:28:11:22:33", "00:11:22:33:44:55"
+SAMPLE_SADP_REPLY = ("<?xml version=\"1.0\" encoding=\"UTF-8\"?><ProbeMatch><Uuid>1</Uuid><Types>inquiry</Types>"
+                     "<DeviceType>139</DeviceType><DeviceDescription>DS-2CD2143G2-I</DeviceDescription>"
+                     "<DeviceSN>DS-2CD2143G2-I20230101AAWR123</DeviceSN><MAC>bc-ad-28-11-22-33</MAC>"
+                     "<IPv4Address>192.168.1.64</IPv4Address><SoftwareVersion>V5.7.3</SoftwareVersion>"
+                     "<IPv4DHCPEnabled>false</IPv4DHCPEnabled></ProbeMatch>").encode()
+
+
+def capture_samples(t=1_700_000_000.0):
+    """[(ts, khung Ethernet)]: ARP, DHCP (tên IPCAM-01), SADP trả lời, RTSP, ping trả lời – camera Hikvision giả."""
+    import socket as _s
+    import struct as _st
+
+    def mb(m):
+        return bytes.fromhex(m.replace(":", ""))
+
+    def eth(dst, src, et, body):
+        return mb(dst) + mb(src) + _st.pack("!H", et) + body
+
+    def ipv4(src, dst, proto, payload):
+        return _st.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(payload), 1, 0, 64, proto, 0, _s.inet_aton(src),
+                        _s.inet_aton(dst)) + payload
+
+    def udp(sp, dp, payload):
+        return _st.pack("!HHHH", sp, dp, 8 + len(payload), 0) + payload
+
+    cam, pc, bc = SAMPLE_CAM_MAC, SAMPLE_PC_MAC, "FF:FF:FF:FF:FF:FF"
+    arp = _st.pack("!HHBBH", 1, 0x0800, 6, 4, 1) + mb(cam) + _s.inet_aton("192.168.1.64") + b"\0" * 6 + _s.inet_aton("192.168.1.1")
+    dh = bytearray(240)
+    dh[0:3] = b"\x01\x01\x06"
+    dh[28:34] = mb(cam)
+    dh[236:240] = b"\x63\x82\x53\x63"
+    dh = bytes(dh) + bytes([53, 1, 1, 12, 8]) + b"IPCAM-01" + b"\xff"
+    tcp = _st.pack("!HHIIBBHHH", 50000, 554, 1, 0, 5 << 4, 0x18, 65535, 0, 0) + b"OPTIONS rtsp://192.168.1.64/ RTSP/1.0\r\n"
+    return [(t, eth(bc, cam, 0x0806, arp)),
+            (t + 1, eth(bc, cam, 0x0800, ipv4("0.0.0.0", "255.255.255.255", 17, udp(68, 67, dh)))),
+            (t + 2, eth("01:00:5E:7F:FF:FA", cam, 0x0800, ipv4("192.168.1.64", "239.255.255.250", 17,
+                                                               udp(37020, 37020, SAMPLE_SADP_REPLY)))),
+            (t + 3, eth(cam, pc, 0x0800, ipv4("192.168.1.10", "192.168.1.64", 6, tcp))),
+            (t + 4, eth(pc, cam, 0x0800, ipv4("192.168.1.64", "192.168.1.10", 1, b"\0" * 8)))]

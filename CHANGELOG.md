@@ -23,6 +23,11 @@
   sửa cả múi giờ; thêm kiểm tra "Múi giờ" trong phân tích (`qc_fix.py`, `CheckTree`, `TimeSourceFrame`).
 - **Tab Đường truyền & Lưu trữ**: bấm 1 lần vào ô để sửa thông số nhóm ngay trong bảng (ô sửa đúng khung ô, danh sách giá trị tự mở; Enter/Esc, kiểm tra số);
   khung "Sửa nhóm" luôn hiện kể cả cửa sổ thấp. Selftest bước 32–33.
+- **Tab "Ping và Tìm kiếm"** (đổi tên từ Ping dải IP): thẻ mới **Bắt & lọc gói tin** (`qc_capture.py`, `qc_tabs_capture.py`):
+  Npcap (wpcap.dll qua ctypes) bắt toàn bộ gói; không có Npcap -> Nghe + Dò (SADP, ONVIF WS-Discovery, SSDP, mDNS, Dahua);
+  giải mã ARP/DHCP/SADP/WS-Discovery/SSDP/mDNS/NetBIOS/LLDP/TCP/ICMP; lọc kiểu Wireshark (ip/mac/port/giao thức,
+  and/or/not, ngoặc, CIDR, tiền tố MAC); danh sách thiết bị theo MAC; mở .pcap/.pcapng, lưu .pcap, xuất Excel.
+  35 test (`tests/test_capture.py`), selftest bước 34.
 - Selftest chạy riêng vài bước: biến `QC_SELFTEST_ONLY=tu1,tu2` (bước 01 luôn chạy).
 - `scripts/quy-tac-claude/`: quy tắc Claude Code chung (bàn giao khi hạn mức 95%, nén ngữ cảnh 80%) + script cài cho máy khác.
 - Selftest bước 23–31; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).

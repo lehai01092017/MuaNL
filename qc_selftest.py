@@ -842,6 +842,75 @@ class Runner:
         expect(t.cell_editor is None, "ô sửa chưa đóng sau khi chọn")
         self.root.geometry(getattr(self, "_restore_geo", "1366x768"))
 
+    def step_34_bat_loc_goi_tin(self):
+        """Tab 'Ping và Tìm kiếm' -> thẻ Bắt & lọc gói tin: mở pcap mẫu, lọc theo MAC/giao thức, lọc sai báo đỏ."""
+        import socket
+        import qc_capture as C
+        import qc_mock
+        self.root.geometry(getattr(self, "_restore_geo", None) or self.root.geometry())
+        expect(self.app.nb.tab(1, "text").strip() == "Ping và Tìm kiếm", "tên tab 2 chưa đổi")
+        self.app.nb.select(1)
+        cap = self.app.capture
+        self.app.ping_nb.select(cap.frame)
+        cap.clear()
+        path = os.path.join(self.out, "mau.pcap")
+        C.write_pcap(path, [C.parse_frame(d, t) for t, d in qc_mock.capture_samples()])
+        cap.open_pcap(path)
+        yield 0.3
+        expect(len(cap.packets) == 5, f"mở pcap: {len(cap.packets)} gói")
+        devs = {r["MAC"]: r for r in cap.dev_rows}
+        cam = devs.get(qc_mock.SAMPLE_CAM_MAC)
+        expect(cam and "192.168.1.64" in cam["_ips"] and "DS-2CD2143G2-I" in cam["Tên / Model"],
+               f"thiết bị camera: {cam}")
+        cap.set_filter("sadp")
+        expect(len(cap.tv_pkt.get_children()) == 1, "lọc sadp phải còn 1 gói")
+        cap.tv_pkt.selection_set(cap.tv_pkt.get_children()[0])
+        cap._pkt_pick()
+        expect("DS-2CD2143G2-I" in cap.txt.get("1.0", "end"), "chi tiết gói chưa có model")
+        cap.v_flt.set("(arp")
+        expect(cap.apply_filter() is False, "lọc sai phải báo lỗi")
+        expect("⚠" in cap.v_ferr.get(), "chưa hiện câu báo lỗi lọc")
+        cap.set_filter("")
+        expect(len(cap.tv_dev.get_children()) == 2, f"bỏ lọc: {len(cap.tv_dev.get_children())} thiết bị")
+        cap.tv_dev.selection_set(qc_mock.SAMPLE_PC_MAC)
+        cap._dev_pick()
+        expect(cap.v_flt.get() == f"mac=={qc_mock.SAMPLE_PC_MAC}" and len(cap.tv_pkt.get_children()) == 2,
+               f"bấm thiết bị PC: lọc '{cap.v_flt.get()}', {len(cap.tv_pkt.get_children())} gói")
+        out = cap.save_pcap(os.path.join(self.out, "luu_lai.pcap"))
+        expect(out and len(C.read_pcap(out)) == 5, "lưu .pcap")
+        x = cap.export(os.path.join(self.out, "tim_thiet_bi.xlsx"))
+        expect(x and os.path.exists(x), "xuất Excel")
+        # chế độ Nghe + Dò (không Npcap): thiết bị SADP giả trên 127.0.0.1 trả lời gói dò
+        if not cap.has_npcap:
+            dev = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            dev.bind(("127.0.0.1", 0))
+            dev.settimeout(0.2)
+            self.extra_socks = [dev]
+            cap.set_filter("")
+            cap.v_if.set("Tất cả card mạng (0.0.0.0)")
+            cap.start()
+            expect(cap.backend is not None, "không bật được chế độ Nghe + Dò: " + cap.v_status.get())
+            cap.backend.probes = [("127.0.0.1", dev.getsockname()[1], C.sadp_probe, "SADP")]
+            cap.probe()
+            got = False
+            for _ in range(20):
+                try:
+                    data, addr = dev.recvfrom(4096)
+                    if b"inquiry" in data:
+                        dev.sendto(qc_mock.SAMPLE_SADP_REPLY.replace(b"192.168.1.64", b"10.9.8.7"), addr)
+                        got = True
+                        break
+                except OSError:
+                    yield 0.1
+            expect(got, "gói dò không tới thiết bị giả")
+            yield from self.wait_until(lambda: any("10.9.8.7" in r["_ips"] for r in cap.dev_rows), timeout=5,
+                                       msg="trả lời SADP chưa vào danh sách thiết bị")
+            cap.stop()
+            dev.close()
+        cap.set_filter("sadp or onvif or dahua or dhcp or lldp")          # nút "Camera tự khai"
+        yield 0.3
+        self.shot_window = self.root
+
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:
             try:

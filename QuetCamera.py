@@ -698,7 +698,7 @@ def run_gui(selftest_dir=None):
     b_sum = ttk.Button(header, text="📊 Xuất Excel tổng hợp")
     b_sum.pack(side="right", padx=(0, 16))
     ttk.Label(header, textvariable=v_upd, foreground="#555").pack(side="right", padx=(0, 10))
-    ttk.Label(header, text=APP_NAME.upper() + " – IP, MAC, Serial camera & Ping dải IP",
+    ttk.Label(header, text=APP_NAME.upper() + " – IP, MAC, Serial camera, Ping và Tìm kiếm",
               font=("Segoe UI", 11, "bold")).pack(side="left")
     nb = ttk.Notebook(root)
     nb.pack(fill="both", expand=True, padx=8, pady=(4, 8))
@@ -799,9 +799,13 @@ def run_gui(selftest_dir=None):
     b_save["command"] = cam_save
     b_sort["command"] = cam.reset_sort
 
-    # ===================== TAB 2: PING DẢI IP =====================
-    t2 = ttk.Frame(nb, padding=8)
-    nb.add(t2, text="  Ping dải IP  ")
+    # ===================== TAB 2: PING VÀ TÌM KIẾM (Ping dải IP + Bắt & lọc gói tin) =====================
+    t2wrap = ttk.Frame(nb, padding=(4, 4, 4, 0))
+    nb.add(t2wrap, text="  Ping và Tìm kiếm  ")
+    pnb = ttk.Notebook(t2wrap)
+    pnb.pack(fill="both", expand=True)
+    t2 = ttk.Frame(pnb, padding=8)
+    pnb.add(t2, text=" Ping dải IP ")
     top2 = ttk.Frame(t2)
     top2.pack(fill="x")
     v_ptimeout = tk.StringVar(value=str(cfg.get("ping_timeout", 1000)))
@@ -958,6 +962,9 @@ def run_gui(selftest_dir=None):
     app.arp_dialog, app.apply_arp, app.mac_info_text = arp_dialog, apply_arp, mac_info_text
     app.ping_ui["probe"] = v_probe
     app.saved_ranges = saved_ranges
+    import qc_tabs_capture
+    app.capture = qc_tabs_capture.CaptureTab(pnb, app, arp=arp_table)
+    app.ping_nb = pnb
     try:
         nb.select(int(cfg.get("tab", 0)))
     except Exception:
@@ -977,6 +984,7 @@ def run_gui(selftest_dir=None):
 
     def on_close():
         persist()
+        app.capture.close()
         app.close()
         root.destroy()
 
