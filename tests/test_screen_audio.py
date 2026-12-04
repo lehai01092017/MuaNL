@@ -119,7 +119,10 @@ def test_audio_manager_one_at_a_time(tmp_path):
 def test_rms_and_waveout_silent():
     s = (np.sin(np.arange(4800) / 10) * 16000).astype(np.int16).tobytes()
     assert 0.3 < A.rms_level(s) < 0.4 and A.rms_level(b"") == 0.0
-    w = A.WaveOut(volume=0.0)                                      # mở loa nhưng âm lượng 0
+    try:
+        w = A.WaveOut(volume=0.0)                                  # mở loa nhưng âm lượng 0
+    except OSError:
+        pytest.skip("Máy không có thiết bị phát tiếng (vd máy build GitHub)")
     try:
         assert w.write(b"\0" * 9600)
     finally:
@@ -164,3 +167,20 @@ def test_video_filetypes_and_formats(tmp_path):
         src = S.make_source("file", p)
         ok, msg = S.probe(src["main_uri"], timeout=8)
         assert ok, (ext, msg)
+
+
+def test_audio_tap_without_speaker(tmp_path):
+    """Không mở được loa (máy không có thiết bị tiếng) -> vẫn đọc và đo mức âm, không treo."""
+    p = _video_with_audio(str(tmp_path / "av2.mp4"))
+
+    def no_speaker(v):
+        raise OSError("Không mở được loa (waveOutOpen lỗi 2)")
+    t = A.AudioTap(p, None, play=True, player_factory=no_speaker)
+    t.start()
+    try:
+        deadline = time.time() + 10
+        while time.time() < deadline and t.frames < 3:
+            time.sleep(0.1)
+        assert t.frames >= 3 and t.play is False and "loa" in t.error
+    finally:
+        t.stop()

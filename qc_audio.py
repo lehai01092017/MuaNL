@@ -122,7 +122,10 @@ class AudioTap(threading.Thread):
         while not self._stop.is_set():
             try:
                 if self.play and player is None:
-                    player = self._factory(self.volume)
+                    try:
+                        player = self._factory(self.volume)
+                    except OSError as e:            # máy không có loa: vẫn đo mức âm, chỉ không phát
+                        self.play, self.error = False, str(e)[:160]
                 opts = {"rtbufsize": "16M", "audio_buffer_size": "50"} if self.fmt == "dshow" else None
                 c = av.open(self.src, format=self.fmt, options=opts, timeout=(8.0, 5.0))
                 try:
