@@ -640,6 +640,15 @@ def restore_video(cam, folder, path=None):
     return f"Đã khôi phục video ({os.path.basename(path)})" + (f", lỗi: {'; '.join(failed)}" if failed else "")
 
 
+def posix_tz(offset_s=None):
+    """Múi giờ máy tính dạng POSIX cho ONVIF (dấu ngược: UTC+7 -> 'GMT-07:00')."""
+    if offset_s is None:
+        offset_s = time.localtime().tm_gmtoff or 0
+    s = "-" if offset_s >= 0 else "+"
+    a = abs(int(offset_s)) // 60
+    return f"GMT{s}{a // 60:02d}:{a % 60:02d}"
+
+
 # ---------------------------------------------------------------- camera
 class Camera:
     """Một camera ONVIF. `services` = {device, media, imaging, ptz: XAddr}."""
@@ -676,6 +685,59 @@ class Camera:
             except Exception:
                 pass
         return self._offset
+
+    # --- giờ thiết bị ---
+    def get_time(self):
+        """Đọc giờ: {utc (datetime UTC hoặc None), type ('Manual'|'NTP'), tz (POSIX TZ), dst (bool)}."""
+        x = post(self.services["device"], f'<GetSystemDateAndTime xmlns="{NS_DEVICE}"/>', None, None, self.timeout)
+        r = parse_xml(x)
+        u, utc = find(r, "UTCDateTime"), None
+        if u is not None:
+            d, t = child(u, "Date"), child(u, "Time")
+            utc = dt.datetime(int(text(d, "Year")), int(text(d, "Month")), int(text(d, "Day")),
+                              int(text(t, "Hour")), int(text(t, "Minute")), int(text(t, "Second")),
+                              tzinfo=dt.timezone.utc)
+        return {"utc": utc, "type": text(find(r, "DateTimeType")) or "Manual",
+                "tz": text(find(r, "TZ")), "dst": text(find(r, "DaylightSavings")).lower() == "true"}
+
+    def get_ntp(self):
+        """Danh sách máy chủ NTP đang đặt (thủ công hoặc DHCP)."""
+        r = parse_xml(self.call("device", f'<GetNTP xmlns="{NS_DEVICE}"/>'))
+        out = []
+        for h in findall(r, "NTPManual") + findall(r, "NTPFromDHCP"):
+            v = text(h, "IPv4Address") or text(h, "DNSname") or text(h, "IPv6Address")
+            if v:
+                out.append(v)
+        return out
+
+    def set_time(self, utc, tz=None, dst=None, mode="Manual"):
+        """Đặt giờ thiết bị. mode='Manual': ghi `utc`; mode='NTP': chuyển sang tự lấy giờ NTP.
+        tz/dst None = giữ nguyên múi giờ thiết bị đang đặt."""
+        if tz is None or dst is None:
+            try:
+                cur = self.get_time()
+            except Exception:
+                cur = {"tz": "", "dst": False}
+            tz = cur["tz"] if tz is None else tz
+            dst = cur["dst"] if dst is None else dst
+        tz = tz or posix_tz()
+        body = (f'<SetSystemDateAndTime xmlns="{NS_DEVICE}"><DateTimeType>{mode}</DateTimeType>'
+                f'<DaylightSavings>{"true" if dst else "false"}</DaylightSavings>'
+                f'<TimeZone><TZ xmlns="{NS_TT}">{escape(tz)}</TZ></TimeZone>')
+        if mode == "Manual":
+            u = utc.astimezone(dt.timezone.utc)
+            body += (f'<UTCDateTime><Date xmlns="{NS_TT}"><Year>{u.year}</Year><Month>{u.month}</Month><Day>{u.day}</Day>'
+                     f'</Date><Time xmlns="{NS_TT}"><Hour>{u.hour}</Hour><Minute>{u.minute}</Minute>'
+                     f'<Second>{u.second}</Second></Time></UTCDateTime>')
+        self.call("device", body + "</SetSystemDateAndTime>")
+        self._offset = None                      # giờ đổi -> tính lại độ lệch cho WS-Security
+
+    def set_ntp(self, server):
+        kind = "IPv4" if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", server.strip()) else "DNS"
+        el = "IPv4Address" if kind == "IPv4" else "DNSname"
+        self.call("device", f'<SetNTP xmlns="{NS_DEVICE}"><FromDHCP>false</FromDHCP><NTPManual>'
+                            f'<Type xmlns="{NS_TT}">{kind}</Type><{el} xmlns="{NS_TT}">{escape(server.strip())}</{el}>'
+                            f'</NTPManual></SetNTP>')
 
     def call(self, service, body):
         url = self.services.get(service)

@@ -44,7 +44,8 @@ class _FastServer(ThreadingHTTPServer):
 class MockCamera:
     def __init__(self, host="127.0.0.1", port=0, kind="motor", ptz=False, maker=None, model=None,
                  user="admin", password="test123", main_uri="", sub_uri="", snapshot=b"", mac="00:11:22:33:44:55",
-                 zoom=False, zoom_pos=0.0, no_position=False, no_relative=False, media2=True, nvr=None):
+                 zoom=False, zoom_pos=0.0, no_position=False, no_relative=False, media2=True, nvr=None,
+                 clock_offset=0.0):
         """ptz=True: xoay + zoom. zoom=True: chỉ zoom (ống kính motor khai báo PTZ không có PanTilt).
         no_position: GetStatus không trả vị trí zoom. no_relative: không có RelativeMove zoom."""
         self.host, self.port, self.kind, self.has_ptz = host, port, kind, ptz
@@ -85,7 +86,13 @@ class MockCamera:
         self.nvr_ch = [dict(ch=1, online=True, record=True, ip="192.168.1.64", bitrate=4096),
                        dict(ch=2, online=False, record=False, ip="192.168.1.65", bitrate=0),
                        dict(ch=3, online=True, record=False, ip="192.168.1.66", bitrate=2048)]
+        # đồng hồ giả: lệch clock_offset giây so với máy tính
+        self.clock_offset = float(clock_offset)
+        self.dt_type, self.tz, self.dst, self.ntp = "Manual", O.posix_tz(), False, []
         self.server = None
+
+    def now(self):
+        return dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=self.clock_offset)
 
     # --- vòng đời ---
     def start(self):
@@ -148,11 +155,41 @@ class MockCamera:
     def handle(self, action, xml, root):
         tt = O.NS_TT
         if action == "GetSystemDateAndTime":
-            n = dt.datetime.now(dt.timezone.utc)
-            return (f"<tds:GetSystemDateAndTimeResponse><tds:SystemDateAndTime><tt:UTCDateTime><tt:Time><tt:Hour>{n.hour}"
+            n = self.now()
+            return (f"<tds:GetSystemDateAndTimeResponse><tds:SystemDateAndTime><tt:DateTimeType>{self.dt_type}"
+                    f"</tt:DateTimeType><tt:DaylightSavings>{str(self.dst).lower()}</tt:DaylightSavings>"
+                    f"<tt:TimeZone><tt:TZ>{self.tz}</tt:TZ></tt:TimeZone>"
+                    f"<tt:UTCDateTime><tt:Time><tt:Hour>{n.hour}"
                     f"</tt:Hour><tt:Minute>{n.minute}</tt:Minute><tt:Second>{n.second}</tt:Second></tt:Time><tt:Date>"
                     f"<tt:Year>{n.year}</tt:Year><tt:Month>{n.month}</tt:Month><tt:Day>{n.day}</tt:Day></tt:Date>"
                     f"</tt:UTCDateTime></tds:SystemDateAndTime></tds:GetSystemDateAndTimeResponse>")
+        if action == "SetSystemDateAndTime":
+            mode = O.tag(xml, "DateTimeType") or "Manual"
+            with self.lock:
+                self.dt_type = mode
+                self.tz = O.tag(xml, "TZ") or self.tz
+                self.dst = O.tag(xml, "DaylightSavings") == "true"
+                if mode == "Manual":
+                    u = O.tag(xml, "UTCDateTime")
+                    try:
+                        t = dt.datetime(int(O.tag(u, "Year")), int(O.tag(u, "Month")), int(O.tag(u, "Day")),
+                                        int(O.tag(u, "Hour")), int(O.tag(u, "Minute")), int(O.tag(u, "Second")),
+                                        tzinfo=dt.timezone.utc)
+                    except ValueError:
+                        return None, ("Sender", "InvalidArgVal", "Invalid date/time")
+                    self.clock_offset = (t - dt.datetime.now(dt.timezone.utc)).total_seconds()
+                else:
+                    self.clock_offset = 0.0           # NTP: coi như đồng bộ ngay
+            return "<tds:SetSystemDateAndTimeResponse/>"
+        if action == "SetNTP":
+            with self.lock:
+                self.ntp = [O.tag(xml, "IPv4Address") or O.tag(xml, "DNSname")]
+            return "<tds:SetNTPResponse/>"
+        if action == "GetNTP":
+            hosts = "".join(f"<tt:NTPManual><tt:Type>IPv4</tt:Type><tt:IPv4Address>{h}</tt:IPv4Address></tt:NTPManual>"
+                            for h in self.ntp)
+            return (f"<tds:GetNTPResponse><tds:NTPInformation><tt:FromDHCP>false</tt:FromDHCP>{hosts}"
+                    f"</tds:NTPInformation></tds:GetNTPResponse>")
         if action == "GetDeviceInformation":
             return (f"<tds:GetDeviceInformationResponse><tds:Manufacturer>{self.maker}</tds:Manufacturer>"
                     f"<tds:Model>{self.model}</tds:Model><tds:FirmwareVersion>V1.0.0</tds:FirmwareVersion>"

@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """Phân tích, kiểm tra hệ thống camera + đầu ghi: mỗi thiết bị một loạt hạng mục Đạt / Cảnh báo / Lỗi
-kèm khuyến nghị. Chỉ ĐỌC – không ghi gì xuống thiết bị."""
+kèm khuyến nghị. Chỉ ĐỌC – không ghi gì xuống thiết bị (sửa cảnh báo / đồng bộ giờ: qc_fix)."""
 from collections import defaultdict
 
+import qc_fix as F
 import qc_nvr as N
 import qc_onvif as O
 
@@ -11,16 +12,25 @@ OK, WARN, ERR, INFO = "Đạt", "Cảnh báo", "Lỗi", "Thông tin"
 CLOCK_WARN_S = 60
 
 
-def _row(info, kind, item, result, detail="", advice=""):
-    return {"IP": info["ip"], "Thiết bị": kind, "Hãng / Model": f"{info.get('maker', '')} {info.get('model', '')}".strip(),
-            "Hạng mục": item, "Kết quả": result, "Chi tiết": detail, "Khuyến nghị": advice}
+def _row(info, kind, item, result, detail="", advice="", fix=None):
+    """fix: 'clock' | 'video' = nút Sửa cảnh báo tự sửa được."""
+    r = {"IP": info["ip"], "Thiết bị": kind, "Hãng / Model": f"{info.get('maker', '')} {info.get('model', '')}".strip(),
+         "Hạng mục": item, "Kết quả": result, "Chi tiết": detail, "Khuyến nghị": advice}
+    if fix:
+        r["fix"] = fix
+    return r
 
 
-def enc_text(c):
-    rc = "" if c.get("cbr") is None else (" CBR" if c["cbr"] else " VBR")
-    q = f" Q{O.fmt(c['quality'])}" if c.get("quality") is not None else ""
-    return (f"{O.ENC_LABEL.get(c['encoding'], c['encoding'])} {c['width']}x{c['height']} "
-            f"{O.fmt(c.get('fps') or 0)} fps {c.get('bitrate') or '?'} kbps{rc}{q}")
+enc_text = F.enc_text
+
+
+def fixable(rows):
+    """{ip: {'clock', 'video'}} – các cảnh báo tự sửa được."""
+    out = {}
+    for r in rows:
+        if r.get("fix") and r["Kết quả"] in (WARN, ERR):
+            out.setdefault(r["IP"], set()).add(r["fix"])
+    return out
 
 
 def analyze_device(info, timeout=4, check_snapshot=True):
@@ -44,15 +54,24 @@ def analyze_device(info, timeout=4, check_snapshot=True):
     kind = "Đầu ghi" if nvr else "Camera"
     rows.append(_row(info, kind, "Kết nối ONVIF", OK, f"Firmware {di.get('firmware', '')}, serial {di.get('serial', '')}"
                      + (f", {n_vs} nguồn video" if n_vs > 1 else "")))
-    # đồng hồ
-    off = cam.offset()
-    if off is not None:
-        s = off.total_seconds()
+    # đồng hồ + múi giờ
+    try:
+        t = cam.get_time()
+    except Exception:
+        t = None
+    if t and t["utc"] is not None:
+        s = (t["utc"] - F.now_utc()).total_seconds()
+        mode = " (NTP)" if t["type"] == "NTP" else ""
         if abs(s) > CLOCK_WARN_S:
-            rows.append(_row(info, kind, "Đồng hồ", WARN, f"Lệch {s:+.0f} giây so với máy tính",
-                             "Bật NTP / đồng bộ giờ: giờ sai làm khó tìm lại video khi cần trích xuất"))
+            rows.append(_row(info, kind, "Đồng hồ", WARN, f"Lệch {s:+.0f} giây so với máy tính{mode}",
+                             "Bấm 'Đồng bộ giờ' / 'Sửa cảnh báo': giờ sai làm khó tìm lại video khi trích xuất",
+                             fix="clock"))
         else:
-            rows.append(_row(info, kind, "Đồng hồ", OK, f"Lệch {s:+.0f} giây"))
+            rows.append(_row(info, kind, "Đồng hồ", OK, f"Lệch {s:+.0f} giây{mode}"))
+        if F.tz_differs(t["tz"]):
+            rows.append(_row(info, kind, "Múi giờ", WARN,
+                             f"{t['tz']} = {F.tz_label(F.tz_offset_s(t['tz']))}, máy tính {F.tz_label(F.pc_tz_offset_s())}",
+                             "Giờ trên hình sẽ sai dù đồng hồ UTC đúng: đồng bộ giờ kèm múi giờ", fix="clock"))
     # luồng video
     try:
         encs = cam.video_encoders()
@@ -64,7 +83,7 @@ def analyze_device(info, timeout=4, check_snapshot=True):
                 warns = O.check_encoder(c, main)
                 if warns:
                     rows.append(_row(info, kind, c["stream"], WARN, enc_text(c) + " – " + "; ".join(w[1] for w in warns),
-                                     "; ".join(w[2] for w in warns)))
+                                     "; ".join(w[2] for w in warns), fix="video"))
                 else:
                     rows.append(_row(info, kind, c["stream"], OK, enc_text(c)))
             if not encs:
