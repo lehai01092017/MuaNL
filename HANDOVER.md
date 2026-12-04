@@ -7,10 +7,11 @@
   Tên", camera = IP như cũ, tên dài cắt "…"); góc phải dưới mỗi ô hiện tình trạng kết nối + tốc độ; báo lỗi file video
   (OneDrive chưa tải về / không giải mã); thanh tình trạng máy ở dưới cùng, 1 dòng, có GPU + Mạng.
 - Cần anh quyết: không có.
-- Exe thử: `dist_nguon_man_hinh3\QuetCamera.exe` (chưa mở chạy thử exe; đã kiểm bằng mã nguồn).
+- GitHub Actions build ĐẠT: bản tự cập nhật **1.24** (version.json nhánh `quet-camera-exe`), exe đã qua bước "Thử exe" trên runner.
 
 ## Cập nhật
-- 05/12/2026 · `quet-camera` = v2.5: gộp `feat/nguon-man-hinh` (code 893de9a, phát hành bf41ab0, merge 68dff9f).
+- 05/12/2026 · `quet-camera` = v2.5: gộp `feat/nguon-man-hinh` (code 893de9a, phát hành bf41ab0, merge 68dff9f,
+  sửa CI âm thanh 4ad6cc2 → build 1.24 đạt).
 - Kiểm tra: `python -m pytest -q -p no:cacheprovider` → 222 đạt, 2 bỏ qua; `python QuetCamera.py --selftest <thư mục>`
   → 45/45 bước đạt.
 
@@ -18,11 +19,13 @@
 - Không có. Đã gộp + push `quet-camera`.
 
 ## Việc kế tiếp
-1. Xem kết quả GitHub Actions của lần push `quet-camera` (v2.5); lỗi thì sửa trên nhánh mới rồi gộp lại.
+1. Xác nhận máy công ty đã tự cập nhật lên 1.24.
 2. Thử thật: máy nhiều màn hình (chặn Live View vào màn làm nguồn), Stereo Mix / sound card, GPU NVIDIA (bộ đếm PDH).
 3. NDI (nếu anh duyệt) – cần NDI Runtime.
 
 ## Lưu ý và bẫy
+- Runner GitHub KHÔNG có loa (waveOutOpen lỗi 2): code âm thanh phải chạy được khi không mở được loa.
+- `tests/test_gui_live.py` (zoom quang) đôi khi trượt trên runner do chậm: `gh run rerun <id> --failed`.
 - `quet-camera` là nhánh phát hành: push vào là máy công ty tự cập nhật. Chỉ gộp khi anh bảo.
 - Commit: add từng file, message qua file + `git commit -F`.
 - **Heredoc trong công cụ Bash làm mất 1 dấu `\`** (`\\x00` thành byte NUL, `\\U` thành `\U` → SyntaxError). Chuỗi có `\`
