@@ -95,7 +95,13 @@ class StreamReader(threading.Thread):
     def _read_av(self):
         """Đọc tới khi hết luồng / lỗi / tạm dừng. Trả về True nếu đã có ít nhất một khung."""
         got = False
-        container = av.open(self.url, options=None if self.is_file else AV_OPTS, timeout=(5.0, 5.0))
+        if self.url.startswith("dshow:"):          # Webcam / USB / OBS Virtual Camera (DirectShow)
+            container = av.open(self.url[6:], format="dshow", options={"rtbufsize": "64M"}, timeout=(8.0, 5.0))
+        elif self.url.lower().startswith(("rtmp://", "rtmps://", "http://", "https://", "udp://", "srt://")):
+            container = av.open(self.url, options={"analyzeduration": "1000000", "probesize": "1000000"},
+                                timeout=(8.0, 8.0))
+        else:
+            container = av.open(self.url, options=None if self.is_file else AV_OPTS, timeout=(5.0, 5.0))
         try:
             stream = container.streams.video[0]
             # KHÔNG dùng frame-threading: thoát giữa chừng (tạm dừng) khi có luồng giải mã con làm treo cả app.
@@ -120,6 +126,8 @@ class StreamReader(threading.Thread):
 
     def _read_cv2(self):
         got = False
+        if self.url.startswith("dshow:"):
+            return False                            # webcam chỉ đọc qua PyAV (theo tên thiết bị)
         cap = cv2.VideoCapture(self.url) if self.is_file else cv2.VideoCapture(self.url, cv2.CAP_FFMPEG)
         try:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)

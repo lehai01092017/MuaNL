@@ -362,7 +362,8 @@ class StorageTab:
 
     # --- lấy từ camera ---
     def from_cameras(self):
-        cams = self.app.store.all()
+        import qc_sources
+        cams = qc_sources.cameras_only(self.app.store.all())
         if not cams:
             self.v_status.set("Chưa có camera: quét ở tab Quét camera (ONVIF) hoặc thêm tay.")
             return
@@ -509,12 +510,17 @@ class VideoPanel:
 
     # --- đọc ---
     def set_camera(self, ip):
+        import qc_sources
         self.ip = ip
         self.encs, self.opts, self.cur = [], {}, None
         self.cb_stream.configure(values=[])
         self.v_stream.set("")
         for v in self.v.values():
             v.set("")
+        if qc_sources.is_source(self.app.store.get(ip)):
+            self.ip = None
+            return self.v_status.set("Nguồn video (OBS / Webcam / URL): chỉnh trong OBS hoặc thiết bị nguồn, "
+                                     "không có cài đặt ONVIF.")
         self.read()
 
     def read(self, note=None):
@@ -715,7 +721,8 @@ def pick_cameras(app, title, on_ok, default=None, exclude=None, current_type=Non
     win = tk.Toplevel(app.root)
     win.title(title)
     win.transient(app.root)
-    cams = [c for c in app.store.all() if c["ip"] != exclude]
+    import qc_sources
+    cams = [c for c in qc_sources.cameras_only(app.store.all()) if c["ip"] != exclude]
     types = {}
     for c in cams:
         types[cam_type(c)] = types.get(cam_type(c), 0) + 1
@@ -1441,4 +1448,141 @@ def backup_picker(app, ip, on_pick):
     ttk.Button(bf, text="Huỷ", command=win.destroy).pack(side="right", padx=4)
     tv.bind("<Double-1>", lambda e: ok())
     win.ok, win.tv = ok, tv
+    return win
+
+
+# ================================================================ THÊM NGUỒN VIDEO (OBS / WEBCAM / URL)
+def add_source_dialog(app, parent=None):
+    """Webcam / USB / OBS Virtual Camera · OBS qua mediamtx (SRT / RTMP) · URL trực tiếp -> danh sách camera dùng chung."""
+    import qc_sources as SRC
+    win = tk.Toplevel(parent or app.root)
+    win.title("Thêm nguồn video (OBS / Webcam / URL)")
+    win.transient(parent or app.root)
+    win.resizable(False, False)
+    f = ttk.Frame(win, padding=10)
+    f.pack(fill="both", expand=True)
+    v_kind = tk.StringVar(value="webcam")
+    v_dev, v_host, v_path = tk.StringVar(), tk.StringVar(value="127.0.0.1"), tk.StringVar(value="obs")
+    v_push, v_read, v_url, v_name = tk.StringVar(value="srt"), tk.StringVar(value="rtsp"), tk.StringVar(), tk.StringVar()
+    v_status = tk.StringVar()
+    r = 0
+
+    def head(text, value):
+        nonlocal r
+        ttk.Radiobutton(f, text=text, value=value, variable=v_kind, command=lambda: update()).grid(row=r, column=0, columnspan=4,
+                                                                                         sticky="w", pady=(8, 2))
+        r += 1
+
+    head("① Webcam / USB / OBS Virtual Camera", "webcam")
+    cb = ttk.Combobox(f, textvariable=v_dev, state="readonly", width=44)
+    cb.grid(row=r, column=1, columnspan=2, sticky="w", padx=(20, 4))
+
+    def find_devices():
+        v_status.set("Đang tìm webcam / OBS Virtual Camera…")
+
+        def done(names):
+            cb.configure(values=names)
+            if names and v_dev.get() not in names:
+                v_dev.set(next((n for n in names if SRC.is_obs_virtualcam(n)), names[0]))
+            v_status.set(f"Tìm thấy {len(names)} thiết bị video." if names else
+                         "Không thấy webcam. OBS: bấm 'Start Virtual Camera' rồi bấm Tìm lại.")
+        app.worker.submit(SRC.list_webcams, done=done, error=lambda e: v_status.set(f"Lỗi tìm webcam: {e}"))
+    ttk.Button(f, text="⟳ Tìm lại", command=find_devices).grid(row=r, column=3, sticky="w")
+    r += 1
+    ttk.Label(f, text="OBS: menu Tools / nút 'Start Virtual Camera' -> chọn 'OBS Virtual Camera'.", foreground="#777"
+              ).grid(row=r, column=1, columnspan=3, sticky="w", padx=(20, 0))
+    r += 1
+
+    head("② OBS qua mediamtx (OBS đẩy SRT hoặc RTMP lên mediamtx, app đọc lại)", "mediamtx")
+    mf = ttk.Frame(f)
+    mf.grid(row=r, column=1, columnspan=3, sticky="w", padx=(20, 0))
+    ttk.Label(mf, text="IP máy chạy mediamtx:").grid(row=0, column=0, sticky="w")
+    ttk.Entry(mf, textvariable=v_host, width=18).grid(row=0, column=1, sticky="w", padx=4)
+    ttk.Label(mf, text="Đường dẫn:").grid(row=0, column=2, sticky="w", padx=(8, 0))
+    ttk.Entry(mf, textvariable=v_path, width=12).grid(row=0, column=3, sticky="w", padx=4)
+    ttk.Label(mf, text="OBS đẩy bằng:").grid(row=1, column=0, sticky="w", pady=(4, 0))
+    pf = ttk.Frame(mf)
+    pf.grid(row=1, column=1, columnspan=3, sticky="w", pady=(4, 0))
+    for val, lbl in (("srt", "SRT (cổng 8890)"), ("rtmp", "RTMP (cổng 1935)")):
+        ttk.Radiobutton(pf, text=lbl, value=val, variable=v_push, command=lambda: update()).pack(side="left", padx=(0, 8))
+    ttk.Label(pf, text="· App đọc bằng:").pack(side="left")
+    for val, lbl in (("rtsp", "RTSP 8554"), ("rtmp", "RTMP 1935")):
+        ttk.Radiobutton(pf, text=lbl, value=val, variable=v_read, command=lambda: update()).pack(side="left", padx=(4, 0))
+    obs_txt = tk.Text(mf, height=4, width=70, font=("Consolas", 9), background="#F4F6F8")
+    obs_txt.grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 0))
+    ttk.Button(mf, text="📋 Chép cấu hình OBS", command=lambda: (win.clipboard_clear(),
+                                                                win.clipboard_append(obs_txt.get("1.0", "end").strip()))
+               ).grid(row=3, column=0, sticky="w", pady=(2, 0))
+    r += 1
+
+    head("③ URL luồng trực tiếp (rtsp:// rtmp:// http:// udp:// hoặc file video)", "url")
+    ttk.Entry(f, textvariable=v_url, width=60).grid(row=r, column=1, columnspan=3, sticky="w", padx=(20, 0))
+    r += 1
+    ttk.Separator(f).grid(row=r, column=0, columnspan=4, sticky="ew", pady=8)
+    r += 1
+    ttk.Label(f, text="Tên hiển thị:").grid(row=r, column=0, sticky="w")
+    ttk.Entry(f, textvariable=v_name, width=30).grid(row=r, column=1, columnspan=2, sticky="w", padx=(20, 0))
+    r += 1
+    ttk.Label(f, textvariable=v_status, foreground="#1F4E78", wraplength=560, justify="left").grid(
+        row=r, column=0, columnspan=4, sticky="w", pady=(6, 0))
+    r += 1
+
+    def build():
+        k = v_kind.get()
+        if k == "webcam":
+            if not v_dev.get():
+                raise ValueError("Chưa chọn webcam (bấm Tìm lại)")
+            return SRC.make_source("webcam", SRC.webcam_url(v_dev.get()), v_name.get())
+        if k == "mediamtx":
+            obs, url = SRC.mediamtx_urls(v_host.get(), v_path.get(), v_push.get(), v_read.get())
+            note = " · ".join(f"{a}: {b}" for a, b in obs.items())
+            return SRC.make_source("mediamtx", url, v_name.get() or f"OBS {v_path.get().strip() or 'obs'}", note)
+        return SRC.make_source("url", v_url.get(), v_name.get())
+
+    def update(*a):
+        try:
+            obs, url = SRC.mediamtx_urls(v_host.get() or "?", v_path.get(), v_push.get(), v_read.get())
+            txt = (f"OBS -> Settings -> Stream -> Service: Custom…\n  Server:     {obs['Server']}\n"
+                   f"  Stream Key: {obs['Stream Key']}\nApp đọc từ mediamtx: {url}")
+        except ValueError as e:
+            txt = str(e)
+        obs_txt.configure(state="normal")
+        obs_txt.delete("1.0", "end")
+        obs_txt.insert("1.0", txt)
+        obs_txt.configure(state="disabled")
+    for v in (v_host, v_path):
+        v.trace_add("write", update)
+
+    def test():
+        try:
+            src = build()
+        except ValueError as e:
+            return v_status.set(f"⚠ {e}")
+        v_status.set(f"Đang thử {src['main_uri']} …")
+        app.worker.submit(SRC.probe, src["main_uri"], done=lambda res: v_status.set(("✔ " if res[0] else "✖ ") + res[1]),
+                          error=lambda e: v_status.set(f"✖ {e}"))
+
+    def ok():
+        try:
+            src = build()
+        except ValueError as e:
+            return v_status.set(f"⚠ {e}")
+        app.store.upsert(src)
+        app.store.save()
+        win.result = src
+        if hasattr(app, "set_status"):
+            app.set_status(f"Đã thêm nguồn video {src['model']} ({src['ip']})")
+        win.destroy()
+
+    bf = ttk.Frame(f)
+    bf.grid(row=r, column=0, columnspan=4, sticky="e", pady=(8, 0))
+    ttk.Button(bf, text="🔍 Thử kết nối", command=test).pack(side="left", padx=4)
+    ttk.Button(bf, text="✔ Thêm vào danh sách", command=ok).pack(side="left", padx=4)
+    ttk.Button(bf, text="Huỷ", command=win.destroy).pack(side="left")
+    update()
+    find_devices()
+    win.result = None
+    win.v = {"kind": v_kind, "dev": v_dev, "host": v_host, "path": v_path, "push": v_push, "read": v_read,
+             "url": v_url, "name": v_name, "status": v_status}
+    win.ok, win.test, win.build, win.obs_txt, win.find_devices = ok, test, build, obs_txt, find_devices
     return win

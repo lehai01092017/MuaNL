@@ -178,6 +178,16 @@ Tác giả: Hailm – hai.le@tnnsi.vn
 
 10. TAB "LIVE VIEW" – xem nhiều camera, nhiều màn hình, zoom bằng chuột
    - Lưới 1 · 4 · 8 (1 lớn + 7 nhỏ) · 16 · 32 (8×4) · 64 (8×8). Từ 9 ô trở lên tự dùng LUỒNG PHỤ cho nhẹ máy.
+   - 🎥 NGUỒN VIDEO OBS / WEBCAM / URL: nút "Thêm nguồn video (OBS / Webcam)…" (tab Live view và Xem & điều khiển):
+       ① Webcam / USB / OBS Virtual Camera: chọn thiết bị (⟳ Tìm lại). OBS: bấm "Start Virtual Camera" trước.
+       ② OBS qua mediamtx: OBS đẩy SRT (cổng 8890) hoặc RTMP (cổng 1935) lên máy chạy mediamtx, app đọc lại bằng RTSP 8554
+          (hoặc RTMP). Nhập IP máy mediamtx + đường dẫn (vd obs) -> hộp thoại hiện sẵn cấu hình dán vào OBS
+          (Settings -> Stream -> Custom: Server / Stream Key), nút "📋 Chép cấu hình OBS".
+       ③ URL trực tiếp: rtsp:// rtmp:// http:// udp:// hoặc file video.
+       "🔍 Thử kết nối" báo có hình chưa (độ phân giải). Nguồn video vào danh sách camera dùng chung (biểu tượng 🎥),
+       kéo vào ô Live view / Video Wall như camera. Nguồn video không có ONVIF: không hiện ở tab Hình ảnh & Focus,
+       Phân tích, Cài đặt video. Xoá: chuột phải nguồn ở danh sách Live view -> Xoá khỏi danh sách.
+       (mediamtx là phần mềm riêng, tải tại github.com/bluenviron/mediamtx – chạy trên máy nhận luồng.)
    - CHỌN LƯỚI: ô thả xuống "Lưới:" – bấm vào là sổ danh sách: 1 ô · 4 ô · 8 ô (1 lớn + 7) · 16 · 32 · 64 · 🧱 Video Wall.
    - THÊM NHIỀU CAMERA: Ctrl / Shift + bấm để chọn nhiều camera ở danh sách trái, rồi "➕ Đưa camera đã chọn vào ô trống"
      (hoặc nhấp đúp lên một camera trong nhóm đã chọn). Hết ô thì lưới tự tăng (Video Wall: tự thêm ô).

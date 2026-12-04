@@ -1067,6 +1067,74 @@ class Runner:
         yield 0.4
         self.shot_window = self.root
 
+    def step_38_them_nguon_video(self):
+        """Hộp 'Thêm nguồn video': cấu hình OBS qua mediamtx, thử + thêm luồng RTMP (máy chủ giả như mediamtx)."""
+        import qc_mock
+        import qc_sources as SRC
+        t = self.app.tabs["live"]
+        self.select_tab(t.frame)
+        self.rtmp_url = "rtmp://127.0.0.1:19371/live/obs"
+        qc_mock.rtmp_test_server(self.rtmp_url, seconds=60, label="OBS RTMP")
+        w = self.app.add_source()
+        self.extra_windows.append(w)
+        w.attributes("-topmost", True)
+        w.v["kind"].set("mediamtx")
+        w.v["host"].set("192.168.1.20")
+        w.v["push"].set("srt")
+        w.v["read"].set("rtsp")
+        yield 0.3
+        txt = w.obs_txt.get("1.0", "end")
+        expect("srt://192.168.1.20:8890?streamid=publish:obs" in txt and "rtsp://192.168.1.20:8554/obs" in txt,
+               "cấu hình OBS / mediamtx sai: " + txt)
+        w.v["kind"].set("url")
+        w.v["url"].set(self.rtmp_url)
+        w.v["name"].set("OBS sân khấu")
+        yield 1.0
+        w.test()
+        yield from self.wait_until(lambda: w.v["status"].get().startswith(("✔", "✖")), timeout=20,
+                                   msg="thử kết nối chưa xong")
+        expect(w.v["status"].get().startswith("✔"), "thử RTMP: " + w.v["status"].get())
+        w.v["kind"].set("mediamtx")                         # để ảnh chụp thấy cấu hình OBS
+        yield 0.4
+        self.shot_window = w
+        self.src_dialog = w
+
+    def step_39_nguon_video_live(self):
+        """Nguồn RTMP (+ webcam thật nếu máy có) vào danh sách, lên hình ở Live view; không lẫn vào tab ONVIF."""
+        import qc_mock
+        import qc_sources as SRC
+        w = self.src_dialog
+        w.v["kind"].set("url")
+        qc_mock.rtmp_test_server(self.rtmp_url, seconds=60, label="OBS RTMP")       # máy chủ giả chỉ phục vụ 1 lần
+        w.ok()
+        yield 0.3
+        src = self.app.store.get("url:" + self.rtmp_url)
+        expect(src and SRC.is_source(src) and src["model"] == "OBS sân khấu", f"chưa thêm nguồn: {src}")
+        # webcam thật chỉ thử khi bật QC_SELFTEST_WEBCAM=1 (không tự bật camera của máy khi tự kiểm tra)
+        names = SRC.list_webcams() if os.environ.get("QC_SELFTEST_WEBCAM") == "1" else []
+        if names:
+            self.app.store.upsert(SRC.make_source("webcam", SRC.webcam_url(names[0])))
+        t = self.app.tabs["live"]
+        t.grid.leave_zoom()
+        t.grid.holds = {}
+        t.set_grid(4)
+        for i in range(64):
+            t.grid.cells[i] = None
+        t.grid.assign(0, src["ip"])
+        t.grid.assign(1, self.mocks[0].host)
+        if names:
+            t.grid.assign(2, "webcam:" + names[0])
+        need = 3 if names else 2
+        yield from self.wait_until(lambda: t.grid.frames_ok() >= need, timeout=30,
+                                   msg=f"nguồn video chưa lên hình ({t.grid.frames_ok()}/{need})")
+        ti = self.app.tabs["imaging"]
+        expect(src["ip"] not in [r["IP"] for r in ti.table.rows], "nguồn video không được hiện ở tab Hình ảnh (ONVIF)")
+        tv = self.app.tabs["view"]
+        tv.video.set_camera(src["ip"])
+        expect("không có cài đặt ONVIF" in tv.video.v_status.get(), "Cài đặt video với nguồn OBS: " + tv.video.v_status.get())
+        yield 0.5
+        self.shot_window = self.root
+
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:
             try:

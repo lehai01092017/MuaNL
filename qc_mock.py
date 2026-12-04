@@ -621,3 +621,30 @@ def capture_samples(t=1_700_000_000.0):
                                                                udp(37020, 37020, SAMPLE_SADP_REPLY)))),
             (t + 3, eth(cam, pc, 0x0800, ipv4("192.168.1.10", "192.168.1.64", 6, tcp))),
             (t + 4, eth(pc, cam, 0x0800, ipv4("192.168.1.64", "192.168.1.10", 1, b"\0" * 8)))]
+
+
+def rtmp_test_server(url, seconds=30, label="OBS"):
+    """Máy chủ RTMP giả (như mediamtx / OBS) phát hình thử 320x240 – chạy nền, 1 người xem."""
+    import av
+    import cv2 as _cv2
+    import numpy as _np
+
+    def run():
+        try:
+            out = av.open(url, mode="w", format="flv", options={"listen": "1"}, timeout=30)
+            st = out.add_stream("libx264", rate=15)
+            st.width, st.height, st.pix_fmt = 640, 360, "yuv420p"
+            st.options = {"tune": "zerolatency", "preset": "ultrafast", "g": "15"}
+            for i in range(seconds * 15):
+                img = _np.zeros((360, 640, 3), _np.uint8)
+                img[:] = (60, 30 + (i * 2) % 120, 160)
+                _cv2.putText(img, f"{label} #{i // 15:03d}", (30, 200), _cv2.FONT_HERSHEY_SIMPLEX, 2, (255, 255, 255), 4)
+                for p in st.encode(av.VideoFrame.from_ndarray(img, format="bgr24")):
+                    out.mux(p)
+                time.sleep(1 / 15)
+            out.close()
+        except Exception:
+            pass
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t

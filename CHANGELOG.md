@@ -35,6 +35,10 @@
   **ô giữ chỗ (để chờ)** – bỏ qua khi thêm camera, có IP chờ thì tự điền khi camera có trong danh sách, lưu cùng bố cục;
   **Cập nhật bố cục** đang mở (nút đổi thành "💾 Cập nhật", có thông báo, hỏi khi ghi đè tên khác).
   Video Wall: ô đang chọn nổi lên trên khi sửa, bấm nhả lên PIP bị che để chọn, ẩn chữ của ô bị che. Selftest bước 36–37.
+- **Nguồn video OBS / Webcam / URL** (`qc_sources.py`): Webcam / USB / OBS Virtual Camera (DirectShow qua PyAV, liệt kê
+  theo tên), OBS qua mediamtx (đẩy SRT / RTMP, app đọc RTSP / RTMP, hiện sẵn cấu hình OBS), URL trực tiếp; thử kết nối;
+  vào danh sách camera dùng chung -> Live view / Video Wall; không lẫn vào tab ONVIF. Đọc RTMP bỏ `nobuffer` (lỗi I/O).
+  Thử thật: webcam USB 640x480; RTMP qua máy chủ giả. Selftest 38–39 (webcam thật chỉ khi QC_SELFTEST_WEBCAM=1).
 - Selftest chạy riêng vài bước: biến `QC_SELFTEST_ONLY=tu1,tu2` (bước 01 luôn chạy).
 - `scripts/quy-tac-claude/`: quy tắc Claude Code chung (bàn giao khi hạn mức 95%, nén ngữ cảnh 80%) + script cài cho máy khác.
 - Selftest bước 23–31; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).

@@ -1519,7 +1519,10 @@ def make_live_grid(tk):
                         canvas[y:y + ch, x:x + cw] = img
                         self.last_frames[idx] = time.time()
                         if not self.single:
-                            texts.append((x + 6, y + 4, cell["ip"] + ("" if small else f"  {self.stream_of(idx)}"),
+                            src = info.get("kind") == "source"          # nguồn OBS / webcam: hiện tên, không hiện mã
+                            name = (info.get("model") or cell["ip"]) if src else cell["ip"]
+                            texts.append((x + 6, y + 4, name + ("" if small or src
+                                                                else f"  {self.stream_of(idx)}"),
                                           (255, 255, 255), 10 if small else 12, "la"))
                     else:
                         canvas[y:y + ch, x:x + cw] = (30, 18, 18)

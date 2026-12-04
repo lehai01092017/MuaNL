@@ -124,7 +124,13 @@ class App:
 
     def open_analysis(self, ips=None):
         from qc_tabs_more import AnalysisWindow
-        return AnalysisWindow(self, ips if ips else self.store.ips())
+        import qc_sources
+        return AnalysisWindow(self, ips if ips else [c["ip"] for c in qc_sources.cameras_only(self.store.all())])
+
+    def add_source(self, parent=None):
+        """Hộp 'Thêm nguồn video': Webcam / USB / OBS VirtualCam, OBS qua mediamtx (SRT / RTMP), URL."""
+        from qc_tabs_more import add_source_dialog
+        return add_source_dialog(self, parent)
 
     def visible(self, frame):
         try:
@@ -414,7 +420,8 @@ class ImagingTab:
     # --- danh sách ---
     def refresh(self):
         rows = []
-        for c in self.app.store.all():
+        import qc_sources
+        for c in qc_sources.cameras_only(self.app.store.all()):            # nguồn OBS / webcam không có ONVIF
             rows.append({"IP": c["ip"], "Hãng": c.get("maker", ""), "Model": c.get("model", ""),
                          "Imaging": yes_no(c.get("imaging")), "Focus motor": yes_no(c.get("focus")),
                          "PTZ": yes_no(c.get("ptz")), "Kết quả": self.results.get(c["ip"], ""),
@@ -807,6 +814,10 @@ def camera_list(parent, app, on_select, height=None, multi=False):
         tv.delete(*tv.get_children())
         for c in app.store.all():
             fe = (app.fisheye.get(c["ip"]) or {}).get("enabled")
+            if c.get("kind") == "source":                          # nguồn OBS / webcam / URL: hiện tên, không hiện mã dài
+                tv.insert("", "end", iid=c["ip"], text="🎥 " + (c.get("model") or c["ip"]),
+                          values=(c.get("maker", "") + " – nguồn video", ""))
+                continue
             tv.insert("", "end", iid=c["ip"], text=c["ip"],
                       values=(c.get("model", "") + ("  (mắt cá)" if fe else ""), "có" if c.get("ptz") else ""))
         for s in sel:
@@ -837,6 +848,8 @@ class ViewTab:
         lf.pack(fill="both", expand=True)
         self.list = camera_list(lf, app, self.show)
         ttk.Button(left, text="＋ Thêm camera tay", command=lambda: app.add_manual()).pack(fill="x", pady=(4, 0))
+        ttk.Button(left, text="🎥 Thêm nguồn video (OBS / Webcam)…", command=lambda: app.add_source()).pack(fill="x",
+                                                                                                         pady=(4, 0))
 
         mid = ttk.Frame(pw)
         pw.add(mid, weight=1)
@@ -1403,6 +1416,9 @@ class LiveTab:
         self.list.bind("<ButtonRelease-1>", self._drag_end, add="+")
         self.list.bind("<Double-1>", self._list_double, add="+")
         ttk.Button(left, text="＋ Thêm camera tay", command=lambda: app.add_manual()).pack(fill="x", pady=(4, 0))
+        ttk.Button(left, text="🎥 Thêm nguồn video (OBS / Webcam)…", command=lambda: app.add_source()).pack(fill="x",
+                                                                                                         pady=(4, 0))
+        self.list.bind("<Button-3>", self._list_menu, add="+")
         right = ttk.Frame(pw)
         pw.add(right, weight=1)
         self.grid = L.make_live_grid(tk)(right, app, grid=4, on_change=self._grid_changed)
@@ -1520,6 +1536,17 @@ class LiveTab:
             sel = list(self.list.selection())
             self.add_cameras(sel if item in sel and len(sel) > 1 else [item])
             return "break"
+
+    def _list_menu(self, e):
+        item = self.list.identify_row(e.y)
+        if not item:
+            return
+        m = tk.Menu(self.list, tearoff=0)
+        m.add_command(label="➕ Đưa vào ô trống", command=lambda: self.add_cameras([item]))
+        m.add_separator()
+        m.add_command(label=f"✕ Xoá {item} khỏi danh sách", command=lambda: self.app.confirm(
+            "Xoá", f"Xoá {item} khỏi danh sách camera dùng chung?") and self.app.remove_cameras([item]))
+        m.tk_popup(e.x_root, e.y_root)
 
     def add_selected(self):
         sel = list(self.list.selection())
