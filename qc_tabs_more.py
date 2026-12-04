@@ -41,8 +41,9 @@ class StorageTab:
         # ---- trái: nhóm camera ----
         left = ttk.Frame(pw)
         pw.add(left, weight=3)
-        ttk.Label(left, text="Nhóm camera (cùng độ phân giải / chuẩn nén / chế độ ghi). Để 'Mbps/cam' = 0 để app "
-                             "ước tính theo độ phân giải, chuẩn nén, FPS, chất lượng.", foreground="#555",
+        ttk.Label(left, text="Nhóm camera (cùng độ phân giải / chuẩn nén / chế độ ghi). NHẤP ĐÚP một ô để sửa trực tiếp "
+                             "(Enter = lưu, Esc = huỷ) hoặc sửa ở khung bên dưới. 'Mbps/cam' = 0: app ước tính theo độ "
+                             "phân giải, chuẩn nén, FPS, chất lượng.", foreground="#555",
                   wraplength=640, justify="left").pack(fill="x")
         tf = ttk.Frame(left)
         tf.pack(fill="both", expand=True, pady=4)
@@ -55,9 +56,11 @@ class StorageTab:
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tv.bind("<<TreeviewSelect>>", lambda e: self._load_editor())
+        self.tv.bind("<Double-1>", self._on_double)
+        self.cell_editor = None
 
         ed = ttk.LabelFrame(left, text="Sửa nhóm đang chọn / thêm nhóm mới", padding=6)
-        ed.pack(fill="x")
+        ed.pack(side="bottom", fill="x", before=tf)          # luôn hiện, kể cả khi cửa sổ thấp
         self.ev = {}
         fields = [("name", "Tên nhóm", "entry", None, 16), ("count", "Số camera", "spin", (1, 2000), 6),
                   ("resolution", "Độ phân giải", "combo", list(S.RESOLUTIONS), 22),
@@ -139,6 +142,95 @@ class StorageTab:
         self.render_groups()
         if self.groups:
             self.tv.selection_set("0")
+
+    # --- sửa trực tiếp trong bảng ---
+    EDITABLE = {"name": None, "count": None, "resolution": "RESOLUTIONS", "codec": "CODECS",
+                "fps": [1, 5, 8, 10, 12, 15, 20, 25, 30], "quality": "QUALITY", "bitrate": None, "hours": None,
+                "activity": None}
+
+    def _on_double(self, e):
+        iid, col = self.tv.identify_row(e.y), self.tv.identify_column(e.x)
+        if iid and col:
+            key = self.tv["columns"][int(col[1:]) - 1]
+            self.edit_cell(iid, key)
+        return "break"
+
+    def edit_cell(self, iid, key):
+        """Mở ô sửa đè lên ô (iid, key). Trả widget (None nếu cột không sửa được)."""
+        self._close_cell(commit=True)
+        if key not in self.EDITABLE:
+            self.v_status.set("Cột này được tính tự động – sửa các cột khác.")
+            return None
+        self.tv.selection_set(iid)
+        self.tv.see(iid)
+        self.tv.update_idletasks()
+        box = self.tv.bbox(iid, key)
+        if not box:
+            return None
+        x, y, w, h = box
+        g = self.groups[int(iid)]
+        val = g.get(key, "")
+        v = tk.StringVar(value=S.fmt_num(val, 2).rstrip("0").rstrip(",") if isinstance(val, float) else str(val))
+        vals = self.EDITABLE[key]
+        if vals is not None:
+            vals = list(getattr(S, vals)) if isinstance(vals, str) else vals
+            wdg = ttk.Combobox(self.tv, textvariable=v, values=vals, state="normal" if key == "fps" else "readonly")
+            wdg.bind("<<ComboboxSelected>>", lambda e: self._close_cell(commit=True))
+        else:
+            wdg = ttk.Entry(self.tv, textvariable=v)
+            wdg.select_range(0, "end")
+        wdg.place(x=x, y=y, width=max(w, 150 if vals is not None else w), height=h)
+        wdg.focus_set()
+        wdg.bind("<Return>", lambda e: self._close_cell(commit=True))
+        wdg.bind("<KP_Enter>", lambda e: self._close_cell(commit=True))
+        wdg.bind("<Escape>", lambda e: self._close_cell(commit=False))
+        wdg.bind("<FocusOut>", lambda e: self.tv.after(50, lambda: self._focus_out(wdg)))
+        self.cell_editor = (wdg, v, iid, key)
+        return wdg
+
+    def _focus_out(self, wdg):
+        if self.cell_editor and self.cell_editor[0] is wdg:
+            try:
+                f = str(self.tv.focus_get() or "")
+            except (tk.TclError, KeyError):
+                f = ""
+            if not f.startswith(str(wdg)):            # danh sách thả xuống của combobox vẫn tính là đang sửa
+                self._close_cell(commit=True)
+
+    def _close_cell(self, commit=True):
+        if not self.cell_editor:
+            return
+        wdg, v, iid, key = self.cell_editor
+        self.cell_editor = None
+        txt = v.get().strip()
+        try:
+            wdg.destroy()
+        except tk.TclError:
+            pass
+        if not commit:
+            return
+        g = dict(self.groups[int(iid)])
+        if key in ("name", "resolution", "codec", "quality"):
+            if not txt:
+                return
+            g[key] = txt
+        else:
+            try:
+                num = float(txt.replace(",", "."))
+            except ValueError:
+                return self.v_status.set(f"'{txt}' không phải số")
+            if num < 0 or (key in ("count", "fps", "hours", "activity") and num <= 0):
+                return self.v_status.set(f"Giá trị {txt} không hợp lệ")
+            if key == "hours":
+                num = min(num, 24)
+            if key == "activity":
+                num = min(num, 100)
+            g[key] = int(num) if key == "count" else num
+        self.groups[int(iid)] = g
+        self.render_groups()
+        self.tv.selection_set(iid)
+        self._load_editor()
+        self.v_status.set(f"Đã sửa {dict((c, t) for c, t, _ in G_COLS)[key]} của nhóm \"{g['name']}\".")
 
     # --- nhóm ---
     def _editor_group(self):

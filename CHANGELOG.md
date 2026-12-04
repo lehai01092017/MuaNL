@@ -21,6 +21,8 @@
 - **Sửa cảnh báo** (cửa sổ Phân tích): danh sách Hiện tại -> Sẽ đổi thành (giờ, luồng video), tick chọn, sửa có sao lưu,
   liệt kê riêng cảnh báo phải xử lý tay. **Đồng bộ giờ**: theo máy tính / thiết bị (mặc định đầu ghi) / máy chủ NTP,
   sửa cả múi giờ; thêm kiểm tra "Múi giờ" trong phân tích (`qc_fix.py`, `CheckTree`, `TimeSourceFrame`).
+- **Tab Đường truyền & Lưu trữ**: nhấp đúp ô để sửa thông số nhóm camera ngay trong bảng (Enter/Esc, kiểm tra số);
+  khung "Sửa nhóm" luôn hiện kể cả cửa sổ thấp. Selftest bước 32.
 - Selftest chạy riêng vài bước: biến `QC_SELFTEST_ONLY=tu1,tu2` (bước 01 luôn chạy).
 - `scripts/quy-tac-claude/`: quy tắc Claude Code chung (bàn giao khi hạn mức 95%, nén ngữ cảnh 80%) + script cài cho máy khác.
 - Selftest bước 23–31; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).

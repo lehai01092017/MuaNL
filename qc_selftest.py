@@ -778,6 +778,50 @@ class Runner:
         expect(d.ct.tv.set(nvr.host, "Kết quả").startswith("Nguồn"), "dòng đầu ghi phải ghi 'Nguồn giờ'")
         self.shot_window = d.top
 
+    def step_32_luu_tru_sua_truc_tiep(self):
+        """Tab Lưu trữ: nhấp đúp ô để sửa thông số nhóm; cửa sổ thấp vẫn thấy khung sửa."""
+        for x in self.extra_windows:
+            try:
+                x.withdraw()
+            except Exception:
+                pass
+        t = self.app.tabs["storage"]
+        self.select_tab(t.frame)
+        t.set_groups([{"name": "Camera 2MP", "count": 16, "resolution": "2MP 1080p (1920x1080)", "codec": "H.265",
+                       "fps": 15, "quality": "Trung bình", "bitrate": 0, "hours": 24, "activity": 100}])
+        old_geo = self.root.geometry()
+        self.root.geometry("1100x480")
+        yield 0.5
+        from tkinter import ttk
+        editor = [w for w in t.tv.master.master.winfo_children() if isinstance(w, ttk.LabelFrame)]
+        expect(editor and editor[0].winfo_ismapped() and editor[0].winfo_height() > 60,
+               "cửa sổ thấp: khung 'Sửa nhóm' bị che")
+        gb0 = t.result["gb_day"]
+        w = t.edit_cell("0", "count")
+        expect(w is not None, "không mở được ô sửa Số cam")
+        t.cell_editor[1].set("40")
+        t._close_cell(commit=True)
+        expect(t.groups[0]["count"] == 40, f"Số cam sau sửa: {t.groups[0]['count']}")
+        expect(abs(t.result["gb_day"] - gb0 * 40 / 16) < 0.5, "kết quả chưa tính lại theo số camera mới")
+        expect(t.ev["count"].get() == "40", "khung sửa chưa cập nhật theo ô vừa sửa")
+        t.edit_cell("0", "fps")
+        t.cell_editor[1].set("abc")
+        t._close_cell(commit=True)
+        expect(t.groups[0]["fps"] == 15 and "không phải số" in t.v_status.get(), "nhập chữ vào FPS phải báo lỗi")
+        t.edit_cell("0", "name")
+        t.cell_editor[1].set("Không lưu")
+        t._close_cell(commit=False)                      # Esc
+        expect(t.groups[0]["name"] == "Camera 2MP", "Esc phải huỷ")
+        expect(t.edit_cell("0", "gb_day") is None, "cột tính tự động không được sửa")
+        t.edit_cell("0", "codec")
+        t.cell_editor[1].set("H.264")
+        t._close_cell(commit=True)
+        expect(t.groups[0]["codec"] == "H.264", "chưa đổi chuẩn nén")
+        t.edit_cell("0", "resolution")                   # để mở cho ảnh chụp
+        yield 0.4
+        self.shot_window = self.root
+        self._restore_geo = old_geo
+
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:
             try:

@@ -148,6 +148,9 @@ Tác giả: Hailm – hai.le@tnnsi.vn
 9b. TAB "ĐƯỜNG TRUYỀN & LƯU TRỮ" – tính băng thông và ổ cứng
    - Nhóm camera: số lượng, độ phân giải, mã hoá, fps, chất lượng, giờ ghi/ngày, % thời gian có chuyển động
      (ghi theo chuyển động) -> bitrate ước tính (sửa tay được). "⤓ Lấy từ camera đã quét" lấy đúng cài đặt thật.
+   - SỬA THÔNG SỐ NHÓM: NHẤP ĐÚP vào ô (Nhóm, Số cam, Độ phân giải, Chuẩn nén, FPS, Chất lượng, Mbps/cam, Giờ/ngày, % ghi)
+     để sửa ngay trong bảng – Enter lưu, Esc huỷ, kết quả tính lại tức thì. Hoặc chọn dòng rồi sửa ở khung
+     "Sửa nhóm đang chọn" bên dưới -> "Cập nhật nhóm". Cột Mbps nhóm / GB/ngày tự tính, không sửa.
    - Thiết lập: số ngày lưu (nút nhanh 7/15/30/60/90), RAID (không RAID / RAID 1 / 5 / 6 / 10), dung lượng mỗi ổ,
      % dự phòng, số khe ổ tối đa, số người xem từ xa.
    - Kết quả: tổng Mbps, GB/ngày, TB/tháng, dung lượng cần, SỐ Ổ CỨNG (đã trừ ~7% định dạng và phần RAID),
