@@ -1305,6 +1305,8 @@ class LiveTab:
         for n in L.GRIDS:
             ttk.Radiobutton(bar, text=f" {n} ", value=n, variable=self.v_grid, style="Toolbutton",
                             command=lambda: self.grid.set_grid(self.v_grid.get())).pack(side="left")
+        ttk.Radiobutton(bar, text=" 🧱 Video Wall ", value=0, variable=self.v_grid, style="Toolbutton",
+                        command=self.enter_wall).pack(side="left", padx=(4, 0))
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=8)
         ttk.Label(bar, text="Bố cục:").pack(side="left")
         self.v_layout = tk.StringVar(value=self.layout_name)
@@ -1327,8 +1329,30 @@ class LiveTab:
         self.v_info = tk.StringVar()
         ttk.Label(bar, textvariable=self.v_info, foreground="#555").pack(side="right")
 
+        # thanh Video Wall (chỉ hiện khi đang ở chế độ Wall)
+        self.wall_bar = ttk.Frame(self.frame)
+        wb = self.wall_bar
+        ttk.Label(wb, text="🧱 Video Wall – mẫu:").pack(side="left")
+        self.v_wall_preset = tk.StringVar(value="")
+        cbp = ttk.Combobox(wb, textvariable=self.v_wall_preset, values=list(L.WALL_PRESETS), state="readonly", width=26)
+        cbp.pack(side="left", padx=4)
+        cbp.bind("<<ComboboxSelected>>", lambda e: self.wall_preset(self.v_wall_preset.get()))
+        self.v_wall_edit = tk.BooleanVar(value=True)
+        ttk.Checkbutton(wb, text="✏ Sửa bố cục (kéo giữa ô = di chuyển, kéo cạnh / góc = đổi cỡ)",
+                        variable=self.v_wall_edit, command=self._wall_opts).pack(side="left", padx=(8, 0))
+        self.v_wall_snap = tk.BooleanVar(value=True)
+        self.v_wall_stick = tk.BooleanVar(value=True)
+        ttk.Checkbutton(wb, text="Dính cạnh", variable=self.v_wall_stick, command=self._wall_opts).pack(side="left", padx=(8, 0))
+        ttk.Checkbutton(wb, text="Bắt dính lưới", variable=self.v_wall_snap, command=self._wall_opts).pack(side="left", padx=8)
+        ttk.Button(wb, text="＋ Thêm ô PIP", command=self.wall_add).pack(side="left")
+        ttk.Button(wb, text="⬆ Ô chọn lên trên", command=lambda: self._wall_sel_do("front")).pack(side="left", padx=(4, 0))
+        ttk.Button(wb, text="✕ Xoá ô chọn", command=lambda: self._wall_sel_do("remove")).pack(side="left", padx=4)
+        ttk.Label(wb, text="Chuột phải ô: lên trên / xuống dưới / phóng hết khung / nhân đôi / xoá",
+                  foreground="#555").pack(side="left", padx=8)
+
         pw = ttk.PanedWindow(self.frame, orient="horizontal")
         pw.pack(fill="both", expand=True)
+        self.pw = pw
         left = ttk.Frame(pw)
         pw.add(left, weight=0)
         ttk.Label(left, text="Kéo camera thả vào ô\n(nhấp đúp = đưa vào ô trống):", justify="left").pack(anchor="w")
@@ -1382,7 +1406,7 @@ class LiveTab:
             try:
                 mon = w.monitor()
                 w.top.title(L.window_title(self.layout_name, self.dirty, L.monitor_no(mon["name"], mons) if mon else 1,
-                                           w.grid.grid, w.from_f11))
+                                           w.grid.grid_label(), w.from_f11))
                 if mon:
                     w.v_mon.set(L.monitor_label(mon, mons))
             except Exception:
@@ -1454,6 +1478,8 @@ class LiveTab:
         item = self.list.identify_row(e.y)
         if item:
             idx = self.grid.first_empty()
+            if idx is None and self.grid.wall is not None:
+                idx = self.grid.wall_add()
             if idx is None:
                 n = next((g for g in (4, 8, 16, 32, 64) if g > self.grid.grid), 64)
                 self.set_grid(n)
@@ -1466,8 +1492,46 @@ class LiveTab:
         self.grid.set_grid(n)
 
     def _grid_changed(self):
-        self.v_grid.set(self.grid.grid)
+        wall = self.grid.wall is not None
+        self.v_grid.set(0 if wall else self.grid.grid)
+        if wall and not self.wall_bar.winfo_ismapped():
+            self.wall_bar.pack(fill="x", pady=(0, 4), before=self.pw)
+            self._wall_opts()
+        elif not wall and self.wall_bar.winfo_ismapped():
+            self.wall_bar.pack_forget()
         self.mark_dirty()
+
+    # --- Video Wall ---
+    def enter_wall(self):
+        """Chuyển sang Video Wall: ô đặt đúng như lưới đang xem, camera giữ nguyên."""
+        if self.grid.wall is None:
+            self.grid.set_wall(self.L.grid_to_wall(self.grid.grid))
+        self.v_grid.set(0)
+
+    def wall_preset(self, name):
+        self.grid.set_wall(self.L.wall_preset(name))
+
+    def wall_add(self):
+        if self.grid.wall is None:
+            self.enter_wall()
+        return self.grid.wall_add()
+
+    def _wall_opts(self):
+        self.grid.wall_edit = self.v_wall_edit.get()
+        self.grid.wall_snap = self.v_wall_snap.get()
+        self.grid.wall_stick = self.v_wall_stick.get()
+        if not self.grid.wall_edit:
+            self.grid.wall_sel = None
+            self.grid.label.configure(cursor="")
+
+    def _wall_sel_do(self, what):
+        i = self.grid.wall_sel
+        if self.grid.wall is None or i is None:
+            return
+        if what == "front":
+            self.grid.wall_stack(i, True)
+        elif what == "remove":
+            self.grid.wall_remove(i)
 
     def _info_tick(self):
         try:
@@ -1573,7 +1637,7 @@ class LiveTab:
             for w in d["windows"]:
                 if w.get("embedded"):
                     self.grid.from_dict(w)
-                    self.v_grid.set(self.grid.grid)
+                    self.v_grid.set(0 if self.grid.wall is not None else self.grid.grid)
                 else:
                     rect, same = L.place_rect(w.get("rect"), w.get("monitor", ""), mons, w.get("rel"))
                     moved += 0 if same else 1

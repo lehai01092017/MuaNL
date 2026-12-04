@@ -178,6 +178,17 @@ Tác giả: Hailm – hai.le@tnnsi.vn
 
 10. TAB "LIVE VIEW" – xem nhiều camera, nhiều màn hình, zoom bằng chuột
    - Lưới 1 · 4 · 8 (1 lớn + 7 nhỏ) · 16 · 32 (8×4) · 64 (8×8). Từ 9 ô trở lên tự dùng LUỒNG PHỤ cho nhẹ máy.
+   - 🧱 VIDEO WALL (nút cạnh các lưới): các ô đặt TỰ DO, chồng lên nhau được (PIP – hình trong hình).
+       + Bấm "Video Wall": các ô giữ đúng vị trí + camera của lưới đang xem. Ô "mẫu": 1 ô + PIP góc, 1 ô + 2 PIP,
+         2 ô cạnh nhau + PIP giữa, 1 lớn + 5 nhỏ, 1 lớn giữa + 4 góc, lưới 2×2 / 3×3, 3 cột.
+       + Tick "✏ Sửa bố cục": KÉO GIỮA Ô = di chuyển, KÉO CẠNH / GÓC = đổi kích thước (con trỏ đổi hình theo vùng).
+         "Dính cạnh": cạnh ô tự hít vào cạnh ô khác / mép khung khi đến gần (hiện đường dóng màu xanh);
+         "Bắt dính lưới": canh theo lưới 48 phần. Bỏ tick "Sửa bố cục" để quay lại zoom / kéo hình như thường.
+       + "＋ Thêm ô PIP", "⬆ Ô chọn lên trên", "✕ Xoá ô chọn"; chuột phải ô -> 🧱 Video Wall: lên trên cùng (PIP),
+         xuống dưới cùng, phóng hết khung, nhân đôi, xoá. Kéo camera từ danh sách thả vào ô nào thì hiện ở ô đó
+         (ô nằm trên được chọn trước).
+       + Ô to (≥ 20% khung) tự dùng luồng chính, ô PIP nhỏ dùng luồng phụ. Video Wall lưu cùng Bố cục (Lưu / Lưu thành…),
+         tách cửa sổ / F11 giữ nguyên Wall.
    - KÉO camera từ danh sách bên trái THẢ vào ô của MỌI cửa sổ, kể cả cửa sổ ở màn hình khác
      (nhấp đúp tên camera = đưa vào ô trống đầu tiên). Chuột phải ô: đổi camera, luồng, mắt cá, zoom quang, xoá.
    - BỐ CỤC = cửa sổ chính + các cửa sổ tách (số ô, camera, luồng, zoom số từng ô, màn hình, vị trí, toàn màn hình).

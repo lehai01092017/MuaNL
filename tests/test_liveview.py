@@ -176,3 +176,69 @@ def test_geom_negative_coordinates():
     import qc_tabs
     assert qc_tabs.geom(1920, -57, 1920, 1080) == "1920x1080+1920+-57"     # không phải "-57" (= cách mép dưới)
     assert qc_tabs.geom(-1280, 0, 800, 600) == "800x600+-1280+0"
+
+
+# ---------------------------------------------------------------- Video Wall
+def test_wall_presets_valid():
+    for name in L.WALL_PRESETS:
+        t = L.wall_preset(name)
+        assert t and all(0 <= x["x"] <= 1 - x["w"] + 1e-9 and 0 <= x["y"] <= 1 - x["h"] + 1e-9 for x in t), name
+
+
+def test_wall_rects_order_and_hit_topmost():
+    t = L.wall_preset("1 ô + PIP góc phải dưới")
+    rects = L.wall_rects(t, 1000, 500)
+    assert [i for i, _ in rects] == [0, 1]                 # PIP vẽ sau = nằm trên
+    x, y, w, h = rects[1][1]
+    assert L.wall_hit(t, 1000, 500, x + w // 2, y + h // 2) == (1, "move")      # bấm giữa PIP -> PIP, không phải ô nền
+    assert L.wall_hit(t, 1000, 500, 100, 100) == (0, "move")
+    assert L.wall_hit(t, 1000, 500, x + 1, y + 1)[1] == "nw"
+    assert L.wall_hit(t, 1000, 500, x + w - 2, y + h // 2)[1] == "e"
+    L.wall_restack(t, 1, front=False)                      # PIP xuống dưới -> ô nền che mất
+    assert L.wall_hit(t, 1000, 500, x + w // 2, y + h // 2)[0] == 0
+
+
+def test_wall_drag_move_resize_clamp_snap():
+    tile = {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.3, "z": 0}
+    m = L.wall_drag(tile, "move", 0.2, 0.05)
+    assert abs(m["x"] - 0.3) < 0.011 and abs(m["y"] - 0.15) < 0.011 and m["w"] == 0.3
+    far = L.wall_drag(tile, "move", 5, 5)
+    assert abs(far["x"] - 0.7) < 1e-9 and abs(far["y"] - 0.7) < 1e-9          # không ra ngoài khung
+    se = L.wall_drag(tile, "se", 0.2, 0.1, snap=0)
+    assert abs(se["w"] - 0.5) < 1e-9 and abs(se["h"] - 0.4) < 1e-9 and se["x"] == 0.1
+    nw = L.wall_drag(tile, "nw", 0.5, 0.5, snap=0)                           # kéo quá -> giữ cỡ nhỏ nhất
+    assert abs(nw["w"] - L.WALL_MIN) < 1e-9 and abs(nw["x"] + nw["w"] - 0.4) < 1e-9
+    snapped = L.wall_drag(tile, "move", 0.013, 0)
+    assert abs((snapped["x"] / L.WALL_SNAP) - round(snapped["x"] / L.WALL_SNAP)) < 1e-9
+
+
+def test_wall_clean_and_layout_roundtrip():
+    assert L.clean_wall(None) is None
+    t = L.clean_wall([{"x": -1, "y": 2, "w": 5, "h": 0.01}, "rác", {"x": 0.5, "y": 0.5, "w": 0.2, "h": 0.2, "z": 7}])
+    assert t[0] == {"x": 0.0, "y": 1.0 - L.WALL_MIN, "w": 1.0, "h": L.WALL_MIN, "z": 0} and len(t) == 2
+    lay = L.normalize_layout({"windows": [{"embedded": True, "grid": 4, "cells": [{"ip": "1.1.1.1"}],
+                                            "wall": L.wall_preset("Lưới 2×2")}]})
+    assert len(lay["windows"][0]["wall"]) == 4
+    assert len(L.copy_grid(lay["windows"][0])["wall"]) == 4
+    g = L.grid_to_wall(8)
+    assert len(g) == 8 and abs(g[0]["w"] - 0.75) < 1e-3                       # ô lớn 3/4
+    assert L.window_title("A", False, 1, "Video Wall 3 ô") == "Live view – A – Màn hình 1 – Video Wall 3 ô"
+
+
+def test_wall_stick_edges():
+    a = {"x": 0.0, "y": 0.0, "w": 0.5, "h": 0.5, "z": 0}
+    b = {"x": 0.6, "y": 0.2, "w": 0.3, "h": 0.3, "z": 1}
+    m = L.wall_drag(b, "move", -0.09, 0.0, snap=0, others=[a])          # cạnh trái 0.51 -> hít vào 0.5 (cạnh phải ô a)
+    assert abs(m["x"] - 0.5) < 1e-9
+    m = L.wall_drag(b, "move", -0.05, 0.0, snap=0, others=[a])          # 0.55: còn xa -> không hít
+    assert abs(m["x"] - 0.55) < 1e-9
+    m = L.wall_drag(b, "move", 0.0, -0.21, snap=0, others=[a])          # cạnh trên -0.01 -> hít mép khung 0
+    assert abs(m["y"]) < 1e-9
+    r = L.wall_drag(b, "s", 0, -0.005, snap=0, others=[a])              # cạnh dưới 0.495 -> hít 0.5 (đáy ô a)
+    assert abs(r["y"] + r["h"] - 0.5) < 1e-9
+    r = L.wall_drag(b, "e", 0.095, 0, snap=0, others=[a])               # cạnh phải 0.995 -> hít mép khung 1
+    assert abs(r["x"] + r["w"] - 1.0) < 1e-9
+    m = L.wall_drag(b, "move", -0.09, 0.0, snap=0, others=[a], stick=0)  # tắt dính cạnh
+    assert abs(m["x"] - 0.51) < 1e-9
+    gx, gy = L.wall_guides(L.wall_drag(b, "move", -0.09, 0.3, snap=0, others=[a]), [a])
+    assert 0.5 in gx and 0.5 in gy

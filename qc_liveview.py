@@ -38,6 +38,171 @@ def grid_cells(n, w, h):
     return [rect(c, r, c + 1, r + 1) for r in range(rows) for c in range(cols)]
 
 
+# ---------------------------------------------------------------- VIDEO WALL (ô đặt tự do, chồng lên nhau = PIP)
+# Mỗi ô: {"x", "y", "w", "h"} theo tỉ lệ khung (0..1), "z" = thứ tự chồng (lớn = nằm trên). Ô thứ i hiện camera cells[i].
+WALL_MAX = 64
+WALL_SNAP = 1 / 48           # bắt dính lưới 48 phần
+WALL_MIN = 0.06              # cạnh nhỏ nhất của một ô
+WALL_EDGE = 8                # px: vùng bắt cạnh / góc để đổi kích thước
+
+
+def _grid_tiles(cols, rows):
+    return [{"x": c / cols, "y": r / rows, "w": 1 / cols, "h": 1 / rows} for r in range(rows) for c in range(cols)]
+
+
+def _pip(main, corner="br", size=0.28, margin=0.02):
+    x = 1 - size - margin if corner[1] == "r" else margin
+    y = 1 - size - margin if corner[0] == "b" else margin
+    return [main, {"x": x, "y": y, "w": size, "h": size}]
+
+
+WALL_PRESETS = {
+    "1 ô + PIP góc phải dưới": _pip({"x": 0, "y": 0, "w": 1, "h": 1}),
+    "1 ô + 2 PIP (2 góc dưới)": [{"x": 0, "y": 0, "w": 1, "h": 1}, {"x": 0.02, "y": 0.70, "w": 0.28, "h": 0.28},
+                                 {"x": 0.70, "y": 0.70, "w": 0.28, "h": 0.28}],
+    "2 ô cạnh nhau + PIP giữa": [{"x": 0, "y": 0, "w": 0.5, "h": 1}, {"x": 0.5, "y": 0, "w": 0.5, "h": 1},
+                                 {"x": 0.375, "y": 0.70, "w": 0.25, "h": 0.28}],
+    "1 lớn + 5 nhỏ": [{"x": 0, "y": 0, "w": 2 / 3, "h": 2 / 3}, {"x": 2 / 3, "y": 0, "w": 1 / 3, "h": 1 / 3},
+                      {"x": 2 / 3, "y": 1 / 3, "w": 1 / 3, "h": 1 / 3}, {"x": 0, "y": 2 / 3, "w": 1 / 3, "h": 1 / 3},
+                      {"x": 1 / 3, "y": 2 / 3, "w": 1 / 3, "h": 1 / 3}, {"x": 2 / 3, "y": 2 / 3, "w": 1 / 3, "h": 1 / 3}],
+    "1 lớn giữa + 4 góc": [{"x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5}] + [
+        {"x": x, "y": y, "w": 0.25, "h": 0.25} for x, y in ((0, 0), (0.75, 0), (0, 0.75), (0.75, 0.75))],
+    "Lưới 2×2": _grid_tiles(2, 2),
+    "Lưới 3×3": _grid_tiles(3, 3),
+    "3 cột": _grid_tiles(3, 1),
+}
+
+
+def clean_wall(tiles):
+    """Chuẩn hoá danh sách ô Video Wall (None nếu không phải wall)."""
+    if not isinstance(tiles, list):
+        return None
+    out = []
+    for i, t in enumerate(tiles[:WALL_MAX]):
+        try:
+            w = min(max(float(t.get("w", 0.5)), WALL_MIN), 1.0)
+            h = min(max(float(t.get("h", 0.5)), WALL_MIN), 1.0)
+            x = min(max(float(t.get("x", 0)), 0.0), 1.0 - w)
+            y = min(max(float(t.get("y", 0)), 0.0), 1.0 - h)
+            z = int(t.get("z", i))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        out.append({"x": x, "y": y, "w": w, "h": h, "z": z})
+    return out
+
+
+def wall_preset(name):
+    return clean_wall([dict(t, z=i) for i, t in enumerate(WALL_PRESETS[name])])
+
+
+def wall_rects(tiles, w, h):
+    """[(chỉ số, (x, y, w, h) px)] xếp từ dưới lên trên (z tăng) – vẽ theo thứ tự này thì ô sau đè ô trước (PIP)."""
+    order = sorted(range(len(tiles)), key=lambda i: (tiles[i].get("z", i), i))
+    out = []
+    for i in order:
+        t = tiles[i]
+        x0, y0 = round(t["x"] * w), round(t["y"] * h)
+        x1, y1 = round((t["x"] + t["w"]) * w), round((t["y"] + t["h"]) * h)
+        out.append((i, (x0, y0, max(1, x1 - x0), max(1, y1 - y0))))
+    return out
+
+
+def wall_hit(tiles, w, h, x, y, edge=WALL_EDGE):
+    """Ô trên cùng dưới (x, y) và vùng bấm: 'move' hoặc cạnh/góc 'n','s','e','w','ne','nw','se','sw'. None nếu trống."""
+    for i, (rx, ry, rw, rh) in reversed(wall_rects(tiles, w, h)):
+        if rx <= x < rx + rw and ry <= y < ry + rh:
+            e = min(edge, rw // 4, rh // 4)
+            zone = ("n" if y < ry + e else "s" if y >= ry + rh - e else "") +                    ("w" if x < rx + e else "e" if x >= rx + rw - e else "")
+            return i, zone or "move"
+    return None
+
+
+def _snap(v, snap):
+    return round(v / snap) * snap if snap else v
+
+
+WALL_STICK = 0.015           # khoảng cách (tỉ lệ khung) để cạnh "hít" vào cạnh ô khác / mép khung
+
+
+def wall_edges(others):
+    """Các đường cạnh có thể hít: mép khung + 4 cạnh mọi ô khác. Trả (xs, ys)."""
+    xs, ys = {0.0, 1.0}, {0.0, 1.0}
+    for t in others or []:
+        xs.update((t["x"], t["x"] + t["w"]))
+        ys.update((t["y"], t["y"] + t["h"]))
+    return sorted(xs), sorted(ys)
+
+
+def _stick(vals, lines, stick):
+    """Độ dời nhỏ nhất để một trong `vals` trùng một đường trong `lines` (None nếu không đường nào đủ gần)."""
+    best = None
+    for v in vals:
+        for ln in lines:
+            d = ln - v
+            if abs(d) <= stick and (best is None or abs(d) < abs(best)):
+                best = d
+    return best
+
+
+def wall_drag(tile, zone, dx, dy, snap=WALL_SNAP, min_size=WALL_MIN, others=None, stick=WALL_STICK):
+    """Ô mới sau khi kéo (dx, dy theo tỉ lệ khung) – 'move' di chuyển, cạnh/góc đổi kích thước; luôn nằm trong khung.
+    Cạnh đến gần cạnh ô khác / mép khung (≤ stick) thì hít vào; không thì bắt dính lưới `snap`."""
+    xs, ys = wall_edges(others) if stick else ([], [])
+    x0, y0, x1, y1 = tile["x"], tile["y"], tile["x"] + tile["w"], tile["y"] + tile["h"]
+    if zone == "move":
+        w, h = x1 - x0, y1 - y0
+        nx, ny = x0 + dx, y0 + dy
+        sx = _stick((nx, nx + w), xs, stick) if stick else None
+        sy = _stick((ny, ny + h), ys, stick) if stick else None
+        nx = nx + sx if sx is not None else _snap(nx, snap)
+        ny = ny + sy if sy is not None else _snap(ny, snap)
+        return dict(tile, x=min(max(nx, 0.0), 1.0 - w), y=min(max(ny, 0.0), 1.0 - h))
+
+    def edge(v, lines):
+        s_ = _stick((v,), lines, stick) if stick else None
+        return v + s_ if s_ is not None else _snap(v, snap)
+    if "w" in zone:
+        x0 = min(max(edge(x0 + dx, xs), 0.0), x1 - min_size)
+    if "e" in zone:
+        x1 = max(min(edge(x1 + dx, xs), 1.0), x0 + min_size)
+    if "n" in zone:
+        y0 = min(max(edge(y0 + dy, ys), 0.0), y1 - min_size)
+    if "s" in zone:
+        y1 = max(min(edge(y1 + dy, ys), 1.0), y0 + min_size)
+    return dict(tile, x=x0, y=y0, w=x1 - x0, h=y1 - y0)
+
+
+def wall_guides(tile, others, eps=1e-6):
+    """Đường dóng đang trùng (để vẽ khi kéo): ([x...], [y...]) theo tỉ lệ khung."""
+    xs, ys = wall_edges(others)
+    tx = (tile["x"], tile["x"] + tile["w"])
+    ty = (tile["y"], tile["y"] + tile["h"])
+    return ([x for x in xs if 0 < x < 1 and any(abs(x - v) < eps for v in tx)],
+            [y for y in ys if 0 < y < 1 and any(abs(y - v) < eps for v in ty)])
+
+
+def wall_restack(tiles, i, front=True):
+    """Đưa ô i lên trên cùng (front) hoặc xuống dưới cùng; đánh lại z 0..n-1."""
+    order = [j for j, _ in wall_rects(tiles, 1000, 1000) if j != i]
+    order = order + [i] if front else [i] + order
+    for z, j in enumerate(order):
+        tiles[j]["z"] = z
+    return tiles
+
+
+def grid_to_wall(n):
+    """Lưới n ô -> ô Video Wall cùng vị trí (giữ nguyên camera khi chuyển sang Wall)."""
+    return [{"x": x / 4800, "y": y / 2700, "w": w / 4800, "h": h / 2700, "z": i}
+            for i, (x, y, w, h) in enumerate(grid_cells(n, 4800, 2700))]
+
+
+def wall_new_tile(tiles):
+    """Ô PIP mới (30%) đặt lệch dần để không đè đúng chỗ ô trước, nằm trên cùng."""
+    k = len(tiles) % 5
+    return {"x": 0.05 + 0.08 * k, "y": 0.05 + 0.08 * k, "w": 0.3, "h": 0.3,
+            "z": max([t.get("z", 0) for t in tiles] or [-1]) + 1}
+
+
 def cell_at(cells, x, y):
     for i, (cx, cy, cw, ch) in enumerate(cells):
         if cx <= x < cx + cw and cy <= y < cy + ch:
@@ -348,8 +513,10 @@ def place_rect(rect, monitor, mons, rel=None):
 
 
 def window_title(layout_name, dirty, mon_no, grid, f11=False):
+    """grid: số ô (int) hoặc nhãn sẵn (vd 'Video Wall 3 ô')."""
     name = (layout_name or "(chưa lưu)") + ("*" if dirty else "")
-    return f"Live view – {name} – Màn hình {mon_no} – {grid} ô" + (" – F11" if f11 else "")
+    lab = f"{grid} ô" if isinstance(grid, int) else str(grid)
+    return f"Live view – {name} – Màn hình {mon_no} – {lab}" + (" – F11" if f11 else "")
 
 
 # ---------------------------------------------------------------- bố cục (dữ liệu)
@@ -388,6 +555,9 @@ def normalize_layout(d):
         if g not in GRIDS:
             g = 4
         item = {"grid": g, "cells": clean_cells(w.get("cells"), 64)}
+        wall = clean_wall(w.get("wall"))
+        if wall:
+            item["wall"] = wall
         if w.get("embedded"):
             item["embedded"] = True
         else:
@@ -405,7 +575,11 @@ def normalize_layout(d):
 
 
 def copy_grid(d):
-    return copy.deepcopy({"grid": d.get("grid", 4), "cells": clean_cells(d.get("cells"), 64)})
+    out = {"grid": d.get("grid", 4), "cells": clean_cells(d.get("cells"), 64)}
+    wall = clean_wall(d.get("wall"))
+    if wall:
+        out["wall"] = wall
+    return copy.deepcopy(out)
 
 
 # ---------------------------------------------------------------- Win32: cửa sổ ↔ màn hình
@@ -681,6 +855,11 @@ def make_live_grid(tk):
             self.optical_used = set()       # ip đã zoom quang trong lưới này (trả lại khi thoát)
             self.hover = None
             self._wheel = None
+            self.wall = None                # Video Wall: [{x,y,w,h,z}] – None = lưới thường
+            self.wall_edit = False          # chế độ sửa: kéo để di chuyển / đổi cỡ ô
+            self.wall_sel = None
+            self.wall_snap = True
+            self.wall_stick = True          # dính cạnh ô khác / mép khung khi kéo
             # khung giữ kích thước: ảnh to không đẩy cửa sổ phình ra
             self.box = tk.Frame(parent, bg=bg, width=320, height=180)
             self.box.pack(fill="both", expand=True)
@@ -692,8 +871,9 @@ def make_live_grid(tk):
             self.label.bind("<Button-3>", self._on_menu)
             self.label.bind("<ButtonPress-1>", self._on_press)
             self.label.bind("<B1-Motion>", self._on_drag)
+            self.label.bind("<ButtonRelease-1>", self._on_release)
             self.label.bind("<MouseWheel>", self._on_wheel)
-            self.label.bind("<Motion>", lambda e: setattr(self, "hover", self.index_at(e.x, e.y)))
+            self.label.bind("<Motion>", self._on_motion)
             self.label.bind("<Key-0>", lambda e: self.reset_zoom(self.target_idx()))
             self.label.bind("<Home>", lambda e: self.reset_zoom(self.target_idx()))
             self.running = True
@@ -708,11 +888,67 @@ def make_live_grid(tk):
             w, h = self.size()
             if self.zoom is not None:
                 return [(self.zoom, (0, 0, w, h))]
+            if self.wall is not None:
+                return wall_rects(self.wall, w, h)
             return list(enumerate(grid_cells(self.grid, w, h)))
+
+        def count(self):
+            """Số ô đang hiện (lưới hoặc Video Wall)."""
+            return len(self.wall) if self.wall is not None else self.grid
+
+        def grid_label(self):
+            return f"Video Wall {len(self.wall)} ô" if self.wall is not None else self.grid
 
         def set_grid(self, n):
             self.leave_zoom()
             self.grid = n
+            self.wall = None
+            self.wall_sel = None
+            self._changed()
+
+        # --- Video Wall ---
+        def set_wall(self, tiles):
+            """Bật Video Wall với danh sách ô (camera ô i giữ nguyên ở ô i)."""
+            self.leave_zoom()
+            self.wall = clean_wall(tiles) or [{"x": 0, "y": 0, "w": 1, "h": 1, "z": 0}]
+            self.wall_sel = None
+            self._changed()
+
+        def wall_add(self):
+            if self.wall is None or len(self.wall) >= WALL_MAX:
+                return None
+            self.wall.append(wall_new_tile(self.wall))
+            i = len(self.wall) - 1
+            self.cells[i] = None
+            self.wall_sel = i
+            self._changed()
+            return i
+
+        def wall_remove(self, i):
+            if self.wall is None or len(self.wall) <= 1 or not (0 <= i < len(self.wall)):
+                return
+            del self.wall[i]
+            del self.cells[i]
+            self.cells.append(None)
+            self.wall_sel = None
+            self._changed()
+
+        def wall_duplicate(self, i):
+            if self.wall is None or len(self.wall) >= WALL_MAX:
+                return
+            t = dict(self.wall[i])
+            t.update(x=min(t["x"] + 0.04, 1 - t["w"]), y=min(t["y"] + 0.04, 1 - t["h"]),
+                     z=max(x["z"] for x in self.wall) + 1)
+            self.wall.append(t)
+            self.cells[len(self.wall) - 1] = copy.deepcopy(self.cells[i])
+            self._changed()
+
+        def wall_stack(self, i, front=True):
+            wall_restack(self.wall, i, front)
+            self._changed()
+
+        def wall_fill(self, i):
+            self.wall[i].update(x=0.0, y=0.0, w=1.0, h=1.0)
             self._changed()
 
         def assign(self, idx, ip, stream=None, fisheye_mode=None, zoom=None):
@@ -726,13 +962,16 @@ def make_live_grid(tk):
             self._changed()
 
         def first_empty(self):
-            for i in range(self.grid):
+            for i in range(self.count()):
                 if not self.cells[i]:
                     return i
             return None
 
         def index_at(self, x, y):
-            for idx, (cx, cy, cw, ch) in self.layout():
+            items = self.layout()
+            if self.wall is not None and self.zoom is None:
+                items = reversed(items)                # ô nằm trên (PIP) được chọn trước
+            for idx, (cx, cy, cw, ch) in items:
                 if cx <= x < cx + cw and cy <= y < cy + ch:
                     return idx
             return None
@@ -770,7 +1009,12 @@ def make_live_grid(tk):
                 return c["stream"]
             if self.digital(idx) > MAIN_ABOVE:
                 return "main"                       # zoom số > ×2 tự sang luồng chính
-            return "main" if (self.zoom is not None or self.single) else auto_stream(self.grid)
+            if self.zoom is not None or self.single:
+                return "main"
+            if self.wall is not None and idx < len(self.wall):        # ô Wall to dùng luồng chính, PIP nhỏ dùng luồng phụ
+                t = self.wall[idx]
+                return "main" if t["w"] * t["h"] >= 0.2 else "sub"
+            return auto_stream(self.grid)
 
         def zmax(self, idx):
             return ZOOM_MAX_SUB if self.stream_of(idx) == "sub" and (self.cells[idx] or {}).get("stream") == "sub" \
@@ -785,12 +1029,17 @@ def make_live_grid(tk):
                 self.on_change()
 
         def to_dict(self):
-            return {"grid": self.grid, "cells": clean_cells(self.cells, 64)}
+            d = {"grid": self.grid, "cells": clean_cells(self.cells, 64)}
+            if self.wall is not None:
+                d["wall"] = copy.deepcopy(self.wall)
+            return d
 
         def from_dict(self, d):
             self.leave_zoom()
             self.grid = d.get("grid", 4) if d.get("grid") in GRIDS else 4
             self.cells = clean_cells(d.get("cells"), 64)
+            self.wall = clean_wall(d.get("wall")) or None
+            self.wall_sel = None
             self._changed()
 
         # --- zoom ---
@@ -944,8 +1193,48 @@ def make_live_grid(tk):
                 return idx, r
             return None
 
+        def _on_motion(self, e):
+            self.hover = self.index_at(e.x, e.y)
+            if self.wall is not None and self.wall_edit and self.zoom is None:
+                w, h = self.size()
+                hit = wall_hit(self.wall, w, h, e.x, e.y)
+                cur = {"move": "fleur", "n": "sb_v_double_arrow", "s": "sb_v_double_arrow", "e": "sb_h_double_arrow",
+                       "w": "sb_h_double_arrow", "nw": "size_nw_se", "se": "size_nw_se", "ne": "size_ne_sw",
+                       "sw": "size_ne_sw"}.get(hit[1] if hit else "", "")
+                if str(self.label.cget("cursor")) != cur:
+                    self.label.configure(cursor=cur)
+
+        def wall_press(self, x, y):
+            """Bắt đầu kéo ô Wall tại (x, y) px. Trả (ô, vùng) hoặc None."""
+            w, h = self.size()
+            hit = wall_hit(self.wall, w, h, x, y)
+            if not hit:
+                self.wall_sel = None
+                return None
+            i, zone = hit
+            self.wall_sel = i
+            self._drag = ("wall", i, zone, x, y, dict(self.wall[i]))
+            return hit
+
+        def wall_move(self, x, y):
+            _, i, zone, x0, y0, orig = self._drag
+            w, h = self.size()
+            others = [t for k, t in enumerate(self.wall) if k != i]
+            self.wall[i] = wall_drag(orig, zone, (x - x0) / w, (y - y0) / h, WALL_SNAP if self.wall_snap else 0,
+                                     others=others, stick=WALL_STICK if self.wall_stick else 0)
+
+        def _on_release(self, e):
+            if self._drag and self._drag[0] == "wall":
+                moved = self.wall[self._drag[1]] != self._drag[5]
+                self._drag = None
+                if moved:
+                    self._changed()
+
         def _on_press(self, e):
             self.label.focus_set()
+            if self.wall is not None and self.wall_edit and self.zoom is None:
+                self.wall_press(e.x, e.y)
+                return
             hit = self._fe_hit(e.x, e.y)
             if hit:
                 self._drag = ("fe", hit, e.x, e.y)
@@ -955,6 +1244,9 @@ def make_live_grid(tk):
 
         def _on_drag(self, e):
             if not self._drag:
+                return
+            if self._drag[0] == "wall":
+                self.wall_move(e.x, e.y)
                 return
             if self._drag[0] == "fe":
                 _, (idx, r), x0, y0 = self._drag
@@ -974,6 +1266,17 @@ def make_live_grid(tk):
             if idx is None:
                 return
             m = tk.Menu(self.label, tearoff=0)
+            if self.wall is not None and self.zoom is None:
+                wm = tk.Menu(m, tearoff=0)
+                wm.add_command(label="⬆ Đưa lên trên cùng (PIP)", command=lambda: self.wall_stack(idx, True))
+                wm.add_command(label="⬇ Đưa xuống dưới cùng", command=lambda: self.wall_stack(idx, False))
+                wm.add_command(label="⛶ Phóng hết khung", command=lambda: self.wall_fill(idx))
+                wm.add_command(label="⧉ Nhân đôi ô", command=lambda: self.wall_duplicate(idx))
+                wm.add_command(label="＋ Thêm ô PIP mới", command=self.wall_add)
+                wm.add_separator()
+                wm.add_command(label="✕ Xoá ô này", command=lambda: self.wall_remove(idx))
+                m.add_cascade(label="🧱 Video Wall", menu=wm)
+                m.add_separator()
             cams = tk.Menu(m, tearoff=0)
             for c in self.app.store.all():
                 cams.add_command(label=f"{c['ip']}   {c.get('model', '')}",
@@ -1047,7 +1350,7 @@ def make_live_grid(tk):
             except Exception:
                 import traceback
                 traceback.print_exc()
-            n = 1 if (self.single or self.zoom is not None) else self.grid
+            n = 1 if (self.single or self.zoom is not None) else self.count()
             self.label.after(int(1000 / fps_for(n)), self._tick)
 
         def signature(self, idx):
@@ -1070,7 +1373,7 @@ def make_live_grid(tk):
             canvas = np.zeros((h, w, 3), np.uint8)
             texts = []
             needed = {}
-            small = self.grid >= 32 and self.zoom is None and not self.single
+            small = self.count() >= 32 and self.zoom is None and not self.single
             for idx, (x, y, cw, ch) in self.layout():
                 if cw < 4 or ch < 4:
                     continue
@@ -1122,7 +1425,25 @@ def make_live_grid(tk):
                     if lab:
                         texts.append((x + cw - 6, y + 4, lab, (255, 230, 120), 10 if small else 13, "ra"))
                 if not self.single and self.zoom is None:
-                    cv2.rectangle(canvas, (x, y), (x + cw - 1, y + ch - 1), (70, 70, 70), 1)
+                    cv2.rectangle(canvas, (x, y), (x + cw - 1, y + ch - 1),
+                                  (150, 150, 150) if self.wall is not None else (70, 70, 70), 1)
+                    if self.wall is not None and self.wall_edit:
+                        sel = idx == self.wall_sel
+                        col = (0, 200, 255) if sel else (90, 90, 90)
+                        cv2.rectangle(canvas, (x, y), (x + cw - 1, y + ch - 1), col, 2 if sel else 1)
+                        for hx, hy in ((x, y), (x + cw - 1, y), (x, y + ch - 1), (x + cw - 1, y + ch - 1)):
+                            cv2.rectangle(canvas, (hx - 4, hy - 4), (hx + 4, hy + 4), col, -1)
+                        texts.append((x + cw // 2, y + ch - 14, f"Ô {idx + 1}", (0, 200, 255) if sel else (200, 200, 200),
+                                      11, "mm"))
+            if self.wall is not None and self._drag and self._drag[0] == "wall" and self.zoom is None:
+                i = self._drag[1]
+                gx, gy = wall_guides(self.wall[i], [t for k, t in enumerate(self.wall) if k != i])
+                for gxv in gx:
+                    X = min(int(round(gxv * w)), w - 1)
+                    cv2.line(canvas, (X, 0), (X, h - 1), (255, 255, 0), 2)
+                for gyv in gy:
+                    Y = min(int(round(gyv * h)), h - 1)
+                    cv2.line(canvas, (0, Y), (w - 1, Y), (255, 255, 0), 2)
             for url in list(self.readers):
                 if url not in needed:
                     POOL.release(url)

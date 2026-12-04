@@ -28,6 +28,9 @@
   giải mã ARP/DHCP/SADP/WS-Discovery/SSDP/mDNS/NetBIOS/LLDP/TCP/ICMP; lọc kiểu Wireshark (ip/mac/port/giao thức,
   and/or/not, ngoặc, CIDR, tiền tố MAC); danh sách thiết bị theo MAC; mở .pcap/.pcapng, lưu .pcap, xuất Excel.
   35 test (`tests/test_capture.py`), selftest bước 34.
+- **Live view – Video Wall**: ô đặt tự do theo tỉ lệ, kéo di chuyển / kéo cạnh-góc đổi cỡ, PIP chồng lớp (z-order),
+  dính cạnh ô khác + mép khung (đường dóng) và bắt dính lưới, 8 mẫu, thêm / nhân đôi / xoá / lên trên / xuống dưới,
+  luồng chính/phụ theo cỡ ô, lưu trong bố cục + cửa sổ tách / F11. Selftest bước 35, 6 test mới.
 - Selftest chạy riêng vài bước: biến `QC_SELFTEST_ONLY=tu1,tu2` (bước 01 luôn chạy).
 - `scripts/quy-tac-claude/`: quy tắc Claude Code chung (bàn giao khi hạn mức 95%, nén ngữ cảnh 80%) + script cài cho máy khác.
 - Selftest bước 23–31; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).

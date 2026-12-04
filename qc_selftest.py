@@ -911,6 +911,76 @@ class Runner:
         yield 0.3
         self.shot_window = self.root
 
+    def step_35_video_wall(self):
+        """Live view -> Video Wall: chuyển từ lưới giữ camera, mẫu PIP, kéo di chuyển / đổi cỡ, PIP nằm trên,
+        luồng chính/phụ theo cỡ ô, thêm/xoá ô, lưu + nạp bố cục."""
+        import qc_liveview as L
+        for x in self.extra_windows:
+            try:
+                x.withdraw()
+            except Exception:
+                pass
+        t = self.app.tabs["live"]
+        for x in list(t.windows):
+            x.close()
+        self.select_tab(t.frame)
+        t.set_grid(4)
+        for i, m in enumerate(self.mocks[:4]):
+            t.grid.assign(i, m.host)
+        t.enter_wall()
+        yield 0.3
+        g = t.grid
+        expect(g.wall is not None and len(g.wall) == 4 and t.v_grid.get() == 0, "chưa sang Video Wall")
+        expect([c["ip"] for c in g.cells[:4]] == [m.host for m in self.mocks[:4]], "chuyển sang Wall mất camera")
+        expect(t.wall_bar.winfo_ismapped(), "thanh Video Wall chưa hiện")
+        t.wall_preset("1 ô + PIP góc phải dưới")
+        yield 0.3
+        expect(len(g.wall) == 2, "mẫu PIP phải có 2 ô")
+        w, h = g.size()
+        (_, big), (_, pip) = g.layout()
+        cx, cy = pip[0] + pip[2] // 2, pip[1] + pip[3] // 2
+        expect(g.index_at(cx, cy) == 1, "bấm vào PIP phải chọn ô PIP (nằm trên)")
+        expect(g.stream_of(0) == "main" and g.stream_of(1) == "sub", f"luồng: {g.stream_of(0)} / {g.stream_of(1)}")
+        # kéo PIP lên góc trái trên
+        g.wall_press(cx, cy)
+        g.wall_move(cx - pip[0] + 10, cy - pip[1] + 10)
+        g._on_release(None)
+        expect(g.wall[1]["x"] < 0.05 and g.wall[1]["y"] < 0.05, f"kéo PIP: {g.wall[1]}")
+        # kéo góc phải dưới của PIP để to ra
+        (_, _), (_, pip) = g.layout()
+        old_w = g.wall[1]["w"]
+        g.wall_press(pip[0] + pip[2] - 2, pip[1] + pip[3] - 2)
+        expect(g._drag and g._drag[2] == "se", f"phải bắt góc se: {g._drag}")
+        g.wall_move(pip[0] + pip[2] - 2 + w // 10, pip[1] + pip[3] - 2 + h // 10)
+        g._on_release(None)
+        expect(g.wall[1]["w"] > old_w + 0.05, f"đổi cỡ PIP: {g.wall[1]}")
+        i = t.wall_add()
+        g.assign(i, self.mocks[2].host)
+        expect(len(g.wall) == 3 and g.cells[2]["ip"] == self.mocks[2].host, "thêm ô PIP")
+        g.wall_stack(0, True)                       # ô nền lên trên cùng -> che PIP
+        expect(g.index_at(*[v + 5 for v in g.layout()[0][1][:2]]) is not None, "")
+        g.wall_stack(0, False)
+        t.save_layout_as("Wall thử")
+        saved = t.layouts()["Wall thử"]
+        expect(len(saved["windows"][0].get("wall") or []) == 3, "lưu bố cục thiếu Video Wall")
+        t.set_grid(4)
+        expect(g.wall is None and not t.wall_bar.winfo_ismapped(), "về lưới 4 phải tắt Wall")
+        t.load_layout("Wall thử")
+        yield 0.3
+        expect(g.wall is not None and len(g.wall) == 3 and t.v_grid.get() == 0, "nạp lại bố cục Wall")
+        yield from self.wait_until(lambda: g.frames_ok() >= 3, timeout=20, msg="Video Wall không có hình")
+        # dính cạnh: kéo ô 3 sát cạnh phải ô PIP 2 -> hít đúng cạnh, có đường dóng
+        lay = dict(g.layout())
+        p2, p3 = g.wall[1], lay[2]
+        target_x = (p2["x"] + p2["w"] + 0.008) * w
+        g.wall_press(p3[0] + p3[2] // 2, p3[1] + p3[3] // 2)
+        g.wall_move(p3[0] + p3[2] // 2 + (target_x - p3[0]), p3[1] + p3[3] // 2)
+        expect(abs(g.wall[2]["x"] - (p2["x"] + p2["w"])) < 1e-6, f"dính cạnh: {g.wall[2]['x']} vs {p2['x'] + p2['w']}")
+        gx, _ = L.wall_guides(g.wall[2], [t for k, t in enumerate(g.wall) if k != 2])
+        expect(gx, "không có đường dóng khi dính cạnh")
+        yield 0.5                                    # chụp lúc đang kéo: thấy đường dóng
+        self.shot_window = self.root
+
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:
             try:
