@@ -242,3 +242,17 @@ def test_wall_stick_edges():
     assert abs(m["x"] - 0.51) < 1e-9
     gx, gy = L.wall_guides(L.wall_drag(b, "move", -0.09, 0.3, snap=0, others=[a]), [a])
     assert 0.5 in gx and 0.5 in gy
+
+
+def test_holds_clean_and_layout():
+    assert L.clean_holds({"1": "127.0.0.9", 2: None, "x": "a", "99": "b"}) == {1: "127.0.0.9", 2: ""}
+    assert L.hold_ip("chờ 192.168.1.70 cổng") == "192.168.1.70" and L.hold_ip("ghi chú") == ""
+    lay = L.normalize_layout({"windows": [{"embedded": True, "grid": 4, "cells": [], "holds": {"2": "10.0.0.5"}}]})
+    assert lay["windows"][0]["holds"] == {2: "10.0.0.5"}
+    assert L.copy_grid({"grid": 4, "cells": [], "holds": {"3": ""}})["holds"] == {3: ""}
+
+
+def test_hide_covered_texts():
+    texts = [(5, 5, "ô1"), (50, 50, "ô1 giữa"), (60, 60, "ô2")]
+    owners = [(0, (0, 0, 100, 100)), (2, (40, 40, 40, 40))]
+    assert L.hide_covered_texts(texts, owners) == [(5, 5, "ô1"), (60, 60, "ô2")]

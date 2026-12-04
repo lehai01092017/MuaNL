@@ -203,6 +203,19 @@ def wall_new_tile(tiles):
             "z": max([t.get("z", 0) for t in tiles] or [-1]) + 1}
 
 
+def hide_covered_texts(texts, owners):
+    """texts: [(x, y, …)]; owners: [(chỉ số chữ đầu tiên của ô, (x, y, w, h))] theo thứ tự vẽ (dưới -> trên).
+    Bỏ chữ của ô nằm dưới nếu điểm đặt chữ bị một ô vẽ sau che."""
+    keep = []
+    for k, (start, _) in enumerate(owners):
+        end = owners[k + 1][0] if k + 1 < len(owners) else len(texts)
+        above = [r for _, r in owners[k + 1:]]
+        for t in texts[start:end]:
+            if not any(rx <= t[0] < rx + rw and ry <= t[1] < ry + rh for rx, ry, rw, rh in above):
+                keep.append(t)
+    return keep
+
+
 def cell_at(cells, x, y):
     for i, (cx, cy, cw, ch) in enumerate(cells):
         if cx <= x < cx + cw and cy <= y < cy + ch:
@@ -558,6 +571,9 @@ def normalize_layout(d):
         wall = clean_wall(w.get("wall"))
         if wall:
             item["wall"] = wall
+        holds = clean_holds(w.get("holds"))
+        if holds:
+            item["holds"] = holds
         if w.get("embedded"):
             item["embedded"] = True
         else:
@@ -574,8 +590,31 @@ def normalize_layout(d):
     return out
 
 
+def clean_holds(h):
+    """Ô giữ chỗ (để chờ): {chỉ số: ghi chú / IP chờ}. Chấp nhận khoá chuỗi (từ JSON)."""
+    out = {}
+    for k, v in (h or {}).items():
+        try:
+            i = int(k)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= i < 64:
+            out[i] = str(v or "")[:60]
+    return out
+
+
+def hold_ip(note):
+    """IP trong ghi chú giữ chỗ (camera đang chờ lên mạng), '' nếu không có."""
+    import re
+    m = re.search(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", note or "")
+    return m.group(1) if m else ""
+
+
 def copy_grid(d):
     out = {"grid": d.get("grid", 4), "cells": clean_cells(d.get("cells"), 64)}
+    holds = clean_holds(d.get("holds"))
+    if holds:
+        out["holds"] = holds
     wall = clean_wall(d.get("wall"))
     if wall:
         out["wall"] = wall
@@ -860,6 +899,7 @@ def make_live_grid(tk):
             self.wall_sel = None
             self.wall_snap = True
             self.wall_stick = True          # dính cạnh ô khác / mép khung khi kéo
+            self.holds = {}                 # ô giữ chỗ (để chờ): {idx: ghi chú / IP chờ}
             # khung giữ kích thước: ảnh to không đẩy cửa sổ phình ra
             self.box = tk.Frame(parent, bg=bg, width=320, height=180)
             self.box.pack(fill="both", expand=True)
@@ -889,7 +929,10 @@ def make_live_grid(tk):
             if self.zoom is not None:
                 return [(self.zoom, (0, 0, w, h))]
             if self.wall is not None:
-                return wall_rects(self.wall, w, h)
+                rects = wall_rects(self.wall, w, h)
+                if self.wall_edit and self.wall_sel is not None:     # ô đang chọn (active) nổi lên trên khi sửa
+                    rects = [r for r in rects if r[0] != self.wall_sel] + [r for r in rects if r[0] == self.wall_sel]
+                return rects
             return list(enumerate(grid_cells(self.grid, w, h)))
 
         def count(self):
@@ -930,6 +973,7 @@ def make_live_grid(tk):
             del self.wall[i]
             del self.cells[i]
             self.cells.append(None)
+            self.holds = {(k - 1 if k > i else k): v for k, v in self.holds.items() if k != i}
             self.wall_sel = None
             self._changed()
 
@@ -955,6 +999,8 @@ def make_live_grid(tk):
             if idx is None or idx >= 64:
                 return
             self.cells[idx] = {"ip": ip, "stream": stream or "auto"} if ip else None
+            if ip:
+                self.holds.pop(idx, None)
             if ip and fisheye_mode:
                 self.cells[idx]["fisheye_mode"] = fisheye_mode
             if ip and zoom:
@@ -962,10 +1008,30 @@ def make_live_grid(tk):
             self._changed()
 
         def first_empty(self):
+            """Ô trống đầu tiên – bỏ qua ô đang giữ chỗ (để chờ)."""
             for i in range(self.count()):
-                if not self.cells[i]:
+                if not self.cells[i] and i not in self.holds:
                     return i
             return None
+
+        def hold(self, idx, note=""):
+            """Giữ ô trống để chờ (nhấp đúp / thêm nhiều camera không điền vào). Ô đang có camera thì bỏ camera ra."""
+            if idx is None or idx >= self.count():
+                return
+            self.cells[idx] = None
+            self.holds[idx] = (note or "").strip()[:60]
+            self._changed()
+
+        def unhold(self, idx):
+            if self.holds.pop(idx, None) is not None:
+                self._changed()
+
+        def fill_holds(self):
+            """Camera đang chờ (IP trong ghi chú giữ chỗ) đã có trong danh sách -> tự vào đúng ô."""
+            for idx, note in list(self.holds.items()):
+                ip = hold_ip(note)
+                if ip and idx < self.count() and self.app.store.get(ip):
+                    self.assign(idx, ip)
 
         def index_at(self, x, y):
             items = self.layout()
@@ -1030,6 +1096,8 @@ def make_live_grid(tk):
 
         def to_dict(self):
             d = {"grid": self.grid, "cells": clean_cells(self.cells, 64)}
+            if self.holds:
+                d["holds"] = {str(k): v for k, v in self.holds.items()}
             if self.wall is not None:
                 d["wall"] = copy.deepcopy(self.wall)
             return d
@@ -1039,6 +1107,7 @@ def make_live_grid(tk):
             self.grid = d.get("grid", 4) if d.get("grid") in GRIDS else 4
             self.cells = clean_cells(d.get("cells"), 64)
             self.wall = clean_wall(d.get("wall")) or None
+            self.holds = clean_holds(d.get("holds"))
             self.wall_sel = None
             self._changed()
 
@@ -1207,17 +1276,26 @@ def make_live_grid(tk):
         def wall_press(self, x, y):
             """Bắt đầu kéo ô Wall tại (x, y) px. Trả (ô, vùng) hoặc None."""
             w, h = self.size()
-            hit = wall_hit(self.wall, w, h, x, y)
+            hit = None
+            sel = self.wall_sel
+            if sel is not None and sel < len(self.wall):            # ô active đang nổi trên: bắt cạnh / góc của nó trước
+                one = wall_hit([dict(self.wall[sel], z=0)], w, h, x, y)
+                if one:
+                    hit = (sel, one[1])
+            under = wall_hit(self.wall, w, h, x, y)                 # ô trên cùng theo thứ tự chồng thật
+            if hit is None:
+                hit = under
             if not hit:
                 self.wall_sel = None
                 return None
             i, zone = hit
+            alt = under[0] if under and under[0] != i and zone == "move" else None
             self.wall_sel = i
-            self._drag = ("wall", i, zone, x, y, dict(self.wall[i]))
+            self._drag = ("wall", i, zone, x, y, dict(self.wall[i]), alt)
             return hit
 
         def wall_move(self, x, y):
-            _, i, zone, x0, y0, orig = self._drag
+            _, i, zone, x0, y0, orig = self._drag[:6]
             w, h = self.size()
             others = [t for k, t in enumerate(self.wall) if k != i]
             self.wall[i] = wall_drag(orig, zone, (x - x0) / w, (y - y0) / h, WALL_SNAP if self.wall_snap else 0,
@@ -1226,9 +1304,12 @@ def make_live_grid(tk):
         def _on_release(self, e):
             if self._drag and self._drag[0] == "wall":
                 moved = self.wall[self._drag[1]] != self._drag[5]
+                alt = self._drag[6] if len(self._drag) > 6 else None
                 self._drag = None
                 if moved:
                     self._changed()
+                elif alt is not None:              # bấm nhả (không kéo) lên chỗ ô PIP bị ô active che -> chọn PIP
+                    self.wall_sel = alt
 
         def _on_press(self, e):
             self.label.focus_set()
@@ -1277,6 +1358,13 @@ def make_live_grid(tk):
                 wm.add_command(label="✕ Xoá ô này", command=lambda: self.wall_remove(idx))
                 m.add_cascade(label="🧱 Video Wall", menu=wm)
                 m.add_separator()
+            if idx in self.holds and not self.cells[idx]:
+                m.add_command(label="📌 Bỏ giữ chỗ (ô trống bình thường)", command=lambda: self.unhold(idx))
+                m.add_command(label="✎ Sửa ghi chú / IP chờ…", command=lambda: self._ask_hold(idx))
+            else:
+                m.add_command(label="📌 Giữ ô trống để chờ camera…" if not self.cells[idx] else
+                              "📌 Bỏ camera, giữ ô trống để chờ…", command=lambda: self._ask_hold(idx))
+            m.add_separator()
             cams = tk.Menu(m, tearoff=0)
             for c in self.app.store.all():
                 cams.add_command(label=f"{c['ip']}   {c.get('model', '')}",
@@ -1312,6 +1400,15 @@ def make_live_grid(tk):
                 m.add_command(label="Xoá khỏi ô", command=lambda: self.assign(idx, None))
             m.tk_popup(e.x_root, e.y_root)
 
+        def _ask_hold(self, idx):
+            from tkinter import simpledialog
+            cur = self.holds.get(idx, (self.cells[idx] or {}).get("ip", ""))
+            note = simpledialog.askstring("Giữ ô trống", "Ghi chú hoặc IP camera đang chờ (bỏ trống được).\n"
+                                          "Có IP: khi camera đó có trong danh sách sẽ tự vào ô này.",
+                                          initialvalue=cur, parent=self.label)
+            if note is not None:
+                self.hold(idx, note)
+
         def _opt_click(self, idx, n):
             ctl = self.optical(idx)
             if ctl:
@@ -1346,6 +1443,8 @@ def make_live_grid(tk):
                     self._release_all()          # cửa sổ ẩn / tab khác: ngừng giải mã
                     self.label.after(400, self._tick)
                     return
+                if self.holds:
+                    self.fill_holds()
                 self.render()
             except Exception:
                 import traceback
@@ -1374,11 +1473,18 @@ def make_live_grid(tk):
             texts = []
             needed = {}
             small = self.count() >= 32 and self.zoom is None and not self.single
+            owners = []                     # (vị trí đầu trong texts, khung ô) – giấu chữ của ô bị ô khác đè (Wall/PIP)
             for idx, (x, y, cw, ch) in self.layout():
                 if cw < 4 or ch < 4:
                     continue
+                owners.append((len(texts), (x, y, cw, ch)))
                 cell = self.cells[idx]
-                if not cell:
+                if not cell and idx in self.holds:
+                    canvas[y:y + ch, x:x + cw] = (40, 32, 20)
+                    note = self.holds[idx]
+                    texts.append((x + cw // 2, y + ch // 2, "GIỮ CHỖ" + (f" – chờ {note}" if note else " (để chờ)"),
+                                  (120, 200, 255), 10 if small else 13, "mm"))
+                elif not cell:
                     canvas[y:y + ch, x:x + cw] = (24, 24, 24)
                     if not small and not self.single:
                         texts.append((x + cw // 2, y + ch // 2, "Kéo camera vào đây", (110, 110, 110), 12, "mm"))
@@ -1448,6 +1554,8 @@ def make_live_grid(tk):
                 if url not in needed:
                     POOL.release(url)
                     del self.readers[url]
+            if self.wall is not None and self.zoom is None and len(owners) > 1:
+                texts = hide_covered_texts(texts, owners)
             img = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
             if texts:
                 d = ImageDraw.Draw(img)

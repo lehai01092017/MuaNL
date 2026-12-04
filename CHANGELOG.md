@@ -31,6 +31,10 @@
 - **Live view – Video Wall**: ô đặt tự do theo tỉ lệ, kéo di chuyển / kéo cạnh-góc đổi cỡ, PIP chồng lớp (z-order),
   dính cạnh ô khác + mép khung (đường dóng) và bắt dính lưới, 8 mẫu, thêm / nhân đôi / xoá / lên trên / xuống dưới,
   luồng chính/phụ theo cỡ ô, lưu trong bố cục + cửa sổ tách / F11. Selftest bước 35, 6 test mới.
+- **Live view**: ô thả xuống chọn lưới (thay nút 1·4·8…, cả cửa sổ tách); chọn nhiều camera (Ctrl/Shift) đưa vào ô trống;
+  **ô giữ chỗ (để chờ)** – bỏ qua khi thêm camera, có IP chờ thì tự điền khi camera có trong danh sách, lưu cùng bố cục;
+  **Cập nhật bố cục** đang mở (nút đổi thành "💾 Cập nhật", có thông báo, hỏi khi ghi đè tên khác).
+  Video Wall: ô đang chọn nổi lên trên khi sửa, bấm nhả lên PIP bị che để chọn, ẩn chữ của ô bị che. Selftest bước 36–37.
 - Selftest chạy riêng vài bước: biến `QC_SELFTEST_ONLY=tu1,tu2` (bước 01 luôn chạy).
 - `scripts/quy-tac-claude/`: quy tắc Claude Code chung (bàn giao khi hạn mức 95%, nén ngữ cảnh 80%) + script cài cho máy khác.
 - Selftest bước 23–31; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).

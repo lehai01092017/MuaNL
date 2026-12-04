@@ -760,9 +760,36 @@ PTZ_PAD = [((-1, 1), "↖"), ((0, 1), "↑"), ((1, 1), "↗"),
 KEY_DIR = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, 1), "Down": (0, -1)}
 
 
-def camera_list(parent, app, on_select, height=None):
-    """Danh sách camera gọn (IP, Model, PTZ) dùng cho tab Xem và Live view."""
-    tv = ttk.Treeview(parent, columns=("model", "ptz"), show="tree headings", selectmode="browse",
+GRID_LABELS = {1: "1 ô", 4: "4 ô (2×2)", 8: "8 ô (1 lớn + 7 nhỏ)", 16: "16 ô (4×4)", 32: "32 ô (8×4)",
+               64: "64 ô (8×8)", 0: "🧱 Video Wall"}
+
+
+def grid_picker(parent, v_grid, on_pick, width=20):
+    """Ô thả xuống chọn lưới (thay các nút 1 · 4 · 8 · 16 · 32 · 64). v_grid: IntVar, 0 = Video Wall.
+    on_pick(n) khi người dùng chọn; đổi v_grid từ code thì ô tự hiện đúng nhãn."""
+    v_lbl = tk.StringVar(value=GRID_LABELS.get(v_grid.get(), ""))
+    cb = ttk.Combobox(parent, textvariable=v_lbl, values=list(GRID_LABELS.values()), state="readonly", width=width)
+    by_label = {v: k for k, v in GRID_LABELS.items()}
+
+    def picked(e=None):
+        n = by_label.get(v_lbl.get())
+        if n is not None:
+            on_pick(n)
+    cb.bind("<<ComboboxSelected>>", picked)
+
+    def sync(*a):
+        try:
+            v_lbl.set(GRID_LABELS.get(v_grid.get(), v_lbl.get()))
+        except (tk.TclError, TypeError):
+            pass
+    v_grid.trace_add("write", sync)
+    cb.v_lbl = v_lbl
+    return cb
+
+
+def camera_list(parent, app, on_select, height=None, multi=False):
+    """Danh sách camera gọn (IP, Model, PTZ) dùng cho tab Xem và Live view. multi: Ctrl/Shift chọn nhiều."""
+    tv = ttk.Treeview(parent, columns=("model", "ptz"), show="tree headings", selectmode="extended" if multi else "browse",
                       **({"height": height} if height else {}))
     tv.heading("#0", text="IP")
     tv.heading("model", text="Model")
@@ -1121,10 +1148,10 @@ class DetachedWindow:
         # thanh công cụ
         self.bar = ttk.Frame(self.top, padding=(4, 2))
         self.bar.pack(fill="x")
-        self.v_grid = tk.IntVar(value=grid_dict.get("grid", 4))
-        for n in L.GRIDS:
-            ttk.Radiobutton(self.bar, text=str(n), value=n, variable=self.v_grid, style="Toolbutton",
-                            command=lambda: self.grid.set_grid(self.v_grid.get())).pack(side="left")
+        self.v_grid = tk.IntVar(value=0 if grid_dict.get("wall") else grid_dict.get("grid", 4))
+        ttk.Label(self.bar, text="Lưới:").pack(side="left")
+        self.cb_grid = grid_picker(self.bar, self.v_grid, self._pick_grid, width=18)
+        self.cb_grid.pack(side="left", padx=2)
         ttk.Label(self.bar, text="  Màn hình:").pack(side="left")
         self.v_mon = tk.StringVar()
         self.cb_mon = ttk.Combobox(self.bar, textvariable=self.v_mon, width=26, state="readonly",
@@ -1257,8 +1284,15 @@ class DetachedWindow:
     def _changed(self):
         if getattr(self, "_closed", False):
             return
-        self.v_grid.set(self.grid.grid)
+        self.v_grid.set(0 if self.grid.wall is not None else self.grid.grid)
         self.live.mark_dirty()
+
+    def _pick_grid(self, n):
+        if n == 0:
+            if self.grid.wall is None:
+                self.grid.set_wall(self.L.grid_to_wall(self.grid.grid))
+        else:
+            self.grid.set_grid(n)
 
     def to_dict(self):
         mon = self.monitor()
@@ -1302,11 +1336,8 @@ class LiveTab:
         bar.pack(fill="x", pady=(0, 4))
         ttk.Label(bar, text="Lưới:").pack(side="left")
         self.v_grid = tk.IntVar(value=4)
-        for n in L.GRIDS:
-            ttk.Radiobutton(bar, text=f" {n} ", value=n, variable=self.v_grid, style="Toolbutton",
-                            command=lambda: self.grid.set_grid(self.v_grid.get())).pack(side="left")
-        ttk.Radiobutton(bar, text=" 🧱 Video Wall ", value=0, variable=self.v_grid, style="Toolbutton",
-                        command=self.enter_wall).pack(side="left", padx=(4, 0))
+        self.cb_grid = grid_picker(bar, self.v_grid, lambda n: self.enter_wall() if n == 0 else self.set_grid(n))
+        self.cb_grid.pack(side="left", padx=4)
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=8)
         ttk.Label(bar, text="Bố cục:").pack(side="left")
         self.v_layout = tk.StringVar(value=self.layout_name)
@@ -1315,7 +1346,8 @@ class LiveTab:
         self.cb_layout.bind("<<ComboboxSelected>>", lambda e: self.load_layout(self.v_layout.get()))
         self.v_dirty = tk.StringVar()
         ttk.Label(bar, textvariable=self.v_dirty, foreground="#C62828", width=2).pack(side="left")
-        ttk.Button(bar, text="Lưu", command=self.save_layout, width=5).pack(side="left")
+        self.b_save = ttk.Button(bar, text="Lưu", command=self.save_layout)
+        self.b_save.pack(side="left")
         ttk.Button(bar, text="Lưu thành…", command=self.save_layout_as).pack(side="left", padx=2)
         ttk.Button(bar, text="Xoá", command=self.delete_layout, width=5).pack(side="left")
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=8)
@@ -1328,6 +1360,7 @@ class LiveTab:
         ttk.Checkbutton(bar, text="Giữ zoom quang khi thoát", variable=app.v_keep_optical).pack(side="left", padx=4)
         self.v_info = tk.StringVar()
         ttk.Label(bar, textvariable=self.v_info, foreground="#555").pack(side="right")
+        self.v_saved = tk.StringVar()
 
         # thanh Video Wall (chỉ hiện khi đang ở chế độ Wall)
         self.wall_bar = ttk.Frame(self.frame)
@@ -1355,10 +1388,16 @@ class LiveTab:
         self.pw = pw
         left = ttk.Frame(pw)
         pw.add(left, weight=0)
+        ttk.Label(left, textvariable=self.v_saved, foreground="#1E7B34", wraplength=250, justify="left",
+                  font=("Segoe UI", 9, "bold")).pack(anchor="w", side="bottom", pady=(2, 0))
+        ttk.Label(left, text="Ctrl / Shift + bấm = chọn nhiều camera.\nChuột phải ô trống = 📌 giữ chỗ (để chờ).",
+                  foreground="#555", justify="left").pack(anchor="w", side="bottom", pady=(2, 0))
+        ttk.Button(left, text="➕ Đưa camera đã chọn vào ô trống", command=self.add_selected).pack(fill="x", side="bottom",
+                                                                                                pady=(4, 0))
         ttk.Label(left, text="Kéo camera thả vào ô\n(nhấp đúp = đưa vào ô trống):", justify="left").pack(anchor="w")
         lf = ttk.Frame(left)
         lf.pack(fill="both", expand=True)
-        self.list = camera_list(lf, app, lambda ip: None)
+        self.list = camera_list(lf, app, lambda ip: None, multi=True)
         self.list.bind("<ButtonPress-1>", self._drag_start, add="+")
         self.list.bind("<B1-Motion>", self._drag_move, add="+")
         self.list.bind("<ButtonRelease-1>", self._drag_end, add="+")
@@ -1401,6 +1440,7 @@ class LiveTab:
         L = self.L
         self.v_dirty.set("*" if self.dirty else "")
         self.v_layout.set(self.layout_name)
+        self.b_save.configure(text="💾 Cập nhật" if self.layout_name in self.layouts() else "Lưu")
         mons = L.monitors()
         for w in list(self.windows):
             try:
@@ -1477,14 +1517,45 @@ class LiveTab:
     def _list_double(self, e):
         item = self.list.identify_row(e.y)
         if item:
+            sel = list(self.list.selection())
+            self.add_cameras(sel if item in sel and len(sel) > 1 else [item])
+            return "break"
+
+    def add_selected(self):
+        sel = list(self.list.selection())
+        if not sel:
+            return self.flash("Chọn camera ở danh sách trước (Ctrl / Shift để chọn nhiều).")
+        return self.add_cameras(sel)
+
+    def add_cameras(self, ips):
+        """Đưa lần lượt các camera vào ô trống (bỏ qua ô giữ chỗ); hết ô thì tăng lưới / thêm ô Wall. Trả [(ip, ô)]."""
+        out = []
+        for ip in ips:
             idx = self.grid.first_empty()
             if idx is None and self.grid.wall is not None:
                 idx = self.grid.wall_add()
             if idx is None:
-                n = next((g for g in (4, 8, 16, 32, 64) if g > self.grid.grid), 64)
+                n = next((g for g in (4, 8, 16, 32, 64) if g > self.grid.grid), None)
+                if n is None:
+                    self.flash(f"Hết ô trống (64 ô) – còn {len(ips) - len(out)} camera chưa đưa vào.")
+                    break
                 self.set_grid(n)
                 idx = self.grid.first_empty()
-            self.grid.assign(idx, item)
+                if idx is None:
+                    continue
+            self.grid.assign(idx, ip)
+            out.append((ip, idx))
+        if len(ips) > 1 and out:
+            self.flash(f"Đã đưa {len(out)} camera vào ô trống" + (f" (bỏ qua {len(self.grid.holds)} ô giữ chỗ)"
+                                                                  if self.grid.holds else "") + ".")
+        return out
+
+    def flash(self, msg, ms=5000):
+        self.v_saved.set(msg)
+        job = getattr(self, "_flash_job", None)
+        if job:
+            self.app.root.after_cancel(job)
+        self._flash_job = self.app.root.after(ms, lambda: self.v_saved.set(""))
 
     # --- lưới ---
     def set_grid(self, n):
@@ -1664,17 +1735,28 @@ class LiveTab:
         self.update_titles()
 
     def save_layout(self, name=None):
+        """Chưa có tên -> hỏi tên (Lưu thành…); đang mở bố cục đã lưu -> CẬP NHẬT bố cục đó."""
         name = name or self.layout_name
         if not name:
             return self.save_layout_as()
+        existed = name in self.layouts()
         self._store_layout(name)
+        self.flash(f"✔ Đã cập nhật bố cục '{name}'." if existed else f"✔ Đã lưu bố cục '{name}'.")
 
-    def save_layout_as(self, name=None):
+    def save_layout_as(self, name=None, confirm=True):
         if name is None:
             from tkinter import simpledialog
-            name = simpledialog.askstring("Lưu bố cục", "Tên bố cục:", parent=self.app.root)
-        if name and name.strip():
-            self._store_layout(name.strip())
+            name = simpledialog.askstring("Lưu bố cục", "Tên bố cục (trùng tên = ghi đè bố cục đó):",
+                                          initialvalue=self.layout_name, parent=self.app.root)
+        if not (name and name.strip()):
+            return
+        name = name.strip()
+        if confirm and name in self.layouts() and name != self.layout_name and not self.app.confirm(
+                "Lưu bố cục", f"Đã có bố cục '{name}'. Ghi đè bằng màn hình hiện tại?"):
+            return
+        existed = name in self.layouts()
+        self._store_layout(name)
+        self.flash(f"✔ Đã cập nhật bố cục '{name}'." if existed else f"✔ Đã lưu bố cục '{name}'.")
 
     def load_layout(self, name):
         from qc_store import save_settings

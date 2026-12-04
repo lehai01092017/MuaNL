@@ -981,6 +981,92 @@ class Runner:
         yield 0.5                                    # chụp lúc đang kéo: thấy đường dóng
         self.shot_window = self.root
 
+    def step_36_giu_cho_va_cap_nhat_bo_cuc(self):
+        """Ô giữ chỗ (để chờ): nhấp đúp / thêm nhiều camera bỏ qua ô đó; IP chờ có trong danh sách thì tự vào ô.
+        Bố cục đã lưu: nút Cập nhật ghi đè đúng bố cục đang mở."""
+        t = self.app.tabs["live"]
+        self.select_tab(t.frame)
+        t.grid.leave_zoom()
+        t.set_grid(4)
+        for i in range(64):
+            t.grid.cells[i] = None
+        t.grid.holds = {}
+        g = t.grid
+        g.hold(1)
+        g.hold(2, "chờ 127.0.0.99")
+        ips = [m.host for m in self.mocks[:3]]
+        t.list.selection_set(ips)
+        out = t.add_selected()
+        yield 0.3
+        expect([i for _, i in out] == [0, 3, 4], f"thêm nhiều camera phải bỏ qua ô giữ chỗ: {out}")
+        expect(g.grid == 8 and not g.cells[1] and not g.cells[2] and 1 in g.holds and 2 in g.holds,
+               f"ô giữ chỗ bị điền: lưới {g.grid}, holds {g.holds}")
+        expect("bỏ qua 2 ô giữ chỗ" in t.v_saved.get(), "thông báo: " + t.v_saved.get())
+        # camera đang chờ lên mạng -> tự vào đúng ô 2
+        info = dict(self.app.store.get(self.mocks[3].host), ip="127.0.0.99")
+        self.app.store.upsert(info)
+        yield from self.wait_until(lambda: (g.cells[2] or {}).get("ip") == "127.0.0.99", timeout=5,
+                                   msg="IP chờ đã có nhưng chưa tự vào ô")
+        expect(2 not in g.holds and 1 in g.holds, "giữ chỗ sau khi tự điền")
+        self.app.store.remove("127.0.0.99")
+        # lưu rồi cập nhật bố cục
+        t.save_layout_as("Chờ camera")
+        expect(t.b_save.cget("text") == "💾 Cập nhật", "nút Lưu chưa đổi thành Cập nhật")
+        g.assign(5, self.mocks[4].host)
+        expect(t.dirty, "sửa xong phải có dấu *")
+        t.save_layout()
+        saved = t.layouts()["Chờ camera"]["windows"][0]
+        expect((saved["cells"][5] or {}).get("ip") == self.mocks[4].host and "1" in {str(k) for k in saved.get("holds", {})},
+               f"cập nhật bố cục chưa ghi: {saved.get('holds')}")
+        expect("Đã cập nhật bố cục 'Chờ camera'" in t.v_saved.get() and not t.dirty, "thông báo cập nhật: " + t.v_saved.get())
+        t.load_layout("Chờ camera")
+        yield 0.3
+        expect(1 in t.grid.holds and (t.grid.cells[5] or {}).get("ip") == self.mocks[4].host, "nạp lại mất giữ chỗ")
+        yield 0.5
+        self.shot_window = self.root
+
+    def step_37_chon_luoi_va_o_active(self):
+        """Ô thả xuống chọn lưới (thay nút 1·4·8…); Video Wall: ô active nổi lên trên, bấm nhả lên PIP bị che = chọn PIP."""
+        t = self.app.tabs["live"]
+        self.select_tab(t.frame)
+        t.grid.leave_zoom()
+        t.grid.holds = {}
+        cb = t.cb_grid
+        expect("🧱 Video Wall" in cb.cget("values") and "16 ô (4×4)" in cb.cget("values"), "ô chọn lưới thiếu mục")
+        cb.v_lbl.set("16 ô (4×4)")
+        cb.event_generate("<<ComboboxSelected>>")
+        yield 0.2
+        expect(t.grid.grid == 16 and t.grid.wall is None, f"chọn 16 ô: lưới {t.grid.grid}")
+        t.set_grid(4)
+        expect(cb.v_lbl.get() == "4 ô (2×2)", "ô chọn lưới không theo lưới hiện tại: " + cb.v_lbl.get())
+        cb.v_lbl.set("🧱 Video Wall")
+        cb.event_generate("<<ComboboxSelected>>")
+        yield 0.2
+        g = t.grid
+        expect(g.wall is not None and t.wall_bar.winfo_ismapped(), "chọn Video Wall từ ô thả xuống")
+        g.set_wall([{"x": 0, "y": 0, "w": 1, "h": 1, "z": 0}, {"x": 0.08, "y": 0.1, "w": 0.4, "h": 0.45, "z": 1},
+                    {"x": 0.3, "y": 0.35, "w": 0.4, "h": 0.45, "z": 2}])
+        for i, m in enumerate(self.mocks[:3]):
+            g.assign(i, m.host)
+        t.v_wall_edit.set(True)
+        t._wall_opts()
+        w, h = g.size()
+        ox, oy = int(0.35 * w), int(0.4 * h)                 # chỗ ô 2 và ô 3 chồng nhau
+        expect(g.index_at(ox, oy) == 2, "chưa chọn gì: ô 3 (z cao) phải nằm trên")
+        g.wall_press(int(0.12 * w), int(0.15 * h))           # bấm phần lộ ra của ô 2
+        g._on_release(None)
+        expect(g.wall_sel == 1 and g.layout()[-1][0] == 1, f"ô active phải nổi trên cùng: {g.layout()[-1][0]}")
+        expect([t_["z"] for t_ in g.wall] == [0, 1, 2], "nổi active không được đổi thứ tự chồng đã lưu")
+        expect(g.index_at(ox, oy) == 1, "thả camera vào chỗ chồng phải trúng ô đang nhìn thấy (ô active)")
+        g.wall_press(int(0.65 * w), int(0.75 * h))           # bấm ô 3
+        g._on_release(None)
+        expect(g.wall_sel == 2 and g.layout()[-1][0] == 2, "bấm ô 3 -> ô 3 nổi lên")
+        g.wall_press(int(0.12 * w), int(0.15 * h))           # quay lại ô 2
+        g._on_release(None)
+        yield from self.wait_until(lambda: g.frames_ok() >= 3, timeout=20, msg="Video Wall không có hình")
+        yield 0.4
+        self.shot_window = self.root
+
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:
             try:

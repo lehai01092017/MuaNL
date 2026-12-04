@@ -178,12 +178,22 @@ Tác giả: Hailm – hai.le@tnnsi.vn
 
 10. TAB "LIVE VIEW" – xem nhiều camera, nhiều màn hình, zoom bằng chuột
    - Lưới 1 · 4 · 8 (1 lớn + 7 nhỏ) · 16 · 32 (8×4) · 64 (8×8). Từ 9 ô trở lên tự dùng LUỒNG PHỤ cho nhẹ máy.
-   - 🧱 VIDEO WALL (nút cạnh các lưới): các ô đặt TỰ DO, chồng lên nhau được (PIP – hình trong hình).
+   - CHỌN LƯỚI: ô thả xuống "Lưới:" – bấm vào là sổ danh sách: 1 ô · 4 ô · 8 ô (1 lớn + 7) · 16 · 32 · 64 · 🧱 Video Wall.
+   - THÊM NHIỀU CAMERA: Ctrl / Shift + bấm để chọn nhiều camera ở danh sách trái, rồi "➕ Đưa camera đã chọn vào ô trống"
+     (hoặc nhấp đúp lên một camera trong nhóm đã chọn). Hết ô thì lưới tự tăng (Video Wall: tự thêm ô).
+   - Ô GIỮ CHỖ (ĐỂ CHỜ): chuột phải ô trống -> "📌 Giữ ô trống để chờ camera…" (ô đang có camera: "Bỏ camera, giữ ô trống").
+     Nhấp đúp / thêm nhiều camera sẽ BỎ QUA ô này. Ghi IP camera đang chờ (vd 192.168.1.70) -> khi camera đó có trong
+     danh sách (quét thấy) sẽ tự vào đúng ô. Chuột phải ô giữ chỗ -> "Bỏ giữ chỗ". Ô giữ chỗ lưu cùng bố cục.
+   - CẬP NHẬT BỐ CỤC: đang mở một bố cục đã lưu thì nút "Lưu" thành "💾 Cập nhật" – bấm là ghi đè bố cục đó bằng màn hình
+     hiện tại (có thông báo "Đã cập nhật bố cục …"). "Lưu thành…" trùng tên bố cục khác sẽ hỏi trước khi ghi đè.
+   - 🧱 VIDEO WALL (chọn ở ô "Lưới"): các ô đặt TỰ DO, chồng lên nhau được (PIP – hình trong hình).
        + Bấm "Video Wall": các ô giữ đúng vị trí + camera của lưới đang xem. Ô "mẫu": 1 ô + PIP góc, 1 ô + 2 PIP,
          2 ô cạnh nhau + PIP giữa, 1 lớn + 5 nhỏ, 1 lớn giữa + 4 góc, lưới 2×2 / 3×3, 3 cột.
        + Tick "✏ Sửa bố cục": KÉO GIỮA Ô = di chuyển, KÉO CẠNH / GÓC = đổi kích thước (con trỏ đổi hình theo vùng).
          "Dính cạnh": cạnh ô tự hít vào cạnh ô khác / mép khung khi đến gần (hiện đường dóng màu xanh);
          "Bắt dính lưới": canh theo lưới 48 phần. Bỏ tick "Sửa bố cục" để quay lại zoom / kéo hình như thường.
+         Ô đang chọn (khung vàng) NỔI LÊN TRÊN khi sửa để dễ kéo; thứ tự chồng đã lưu không đổi. Ô PIP bị ô đang chọn
+         che: bấm nhả (không kéo) đúng chỗ PIP là chọn PIP.
        + "＋ Thêm ô PIP", "⬆ Ô chọn lên trên", "✕ Xoá ô chọn"; chuột phải ô -> 🧱 Video Wall: lên trên cùng (PIP),
          xuống dưới cùng, phóng hết khung, nhân đôi, xoá. Kéo camera từ danh sách thả vào ô nào thì hiện ở ô đó
          (ô nằm trên được chọn trước).
