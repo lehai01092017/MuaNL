@@ -1,0 +1,285 @@
+CÔNG CỤ QUÉT CAMERA – IP, MAC, SERIAL (ONVIF) + PING DẢI IP
++ HÌNH ẢNH & FOCUS, XEM & ĐIỀU KHIỂN PTZ / MẮT CÁ, LIVE VIEW NHIỀU MÀN HÌNH
+Tác giả: Hailm – hai.le@tnnsi.vn
+===========================================================
+
+1. CHẠY TRÊN MÁY BẤT KỲ (Windows 10/11) – KHÔNG CẦN CÀI GÌ
+   - Chép "QuetCamera.exe" sang máy cần dùng, nhấp đúp để mở.
+   - Lần đầu Windows có thể báo "Windows protected your PC" (file chưa ký số):
+     bấm "More info" (Thông tin thêm) -> "Run anyway" (Vẫn chạy).
+
+2. TAB "QUÉT CAMERA (ONVIF)"
+   - NHẬP NHIỀU DẢI IP (dùng chung cho tab Quét và tab Ping):
+       + Ô "Dải IP" nhiều dòng: MỖI DÒNG MỘT DẢI; một dòng vẫn ghi được nhiều dải cách nhau dấu phẩy.
+       + Đặt TÊN DẢI bằng "# tên" ở cuối dòng. Dòng bắt đầu bằng # là ghi chú. Ví dụ:
+             10.20.1.11-18   # CCTV
+             10.20.3.0/24    # AV
+             10.20.5.1-60    # Staff
+       + Dưới ô hiện "N dải, M địa chỉ"; dải sai hiện chữ đỏ, chỉ rõ dòng nào (vd "Dòng 3: '192.168.1.300' không hợp lệ").
+       + "Dải đã lưu" (bên phải ô): tick ô ☐ để quét/ping cùng các dải đó; "Chọn tất cả", "Bỏ chọn";
+         "Lưu dải này" lưu các dòng đang gõ (kèm tên); "Xoá" xoá dải đang chọn. Hai tab dùng chung danh sách.
+       + Nút "Nạp IP từ Excel…" (dưới ô Dải IP): chọn file .xlsx/.xlsm/.csv, IP được THÊM vào cuối ô (không xoá dải đang có).
+         File có cột tiêu đề "IP" thì chỉ đọc cột đó; cột "Dải"/"Nhóm"/"Khu vực" (nếu có) thành tên dải "# tên".
+         Không có cột "IP" thì nhận mọi ô ghi IP hoặc dải (192.168.1.10, 10.0.0.0/24, 192.168.1.1-20).
+         IP liên tiếp gộp thành dải (vd 192.168.1.10-20), IP trùng bỏ bớt. Nạp lại được chính file Excel app xuất ra.
+         File .xls (Excel 97-2003): mở bằng Excel rồi "Lưu thành" .xlsx trước.
+   - Tài khoản: MỖI DÒNG MỘT TÀI KHOẢN, ngăn user và mật khẩu bằng ":" hoặc dấu cách hoặc "/":
+         admin:123456
+         admin Abc@2026
+         root/pass
+     (tách ở ký tự phân cách đầu tiên, nên mật khẩu có chứa ":", "/", dấu cách vẫn đúng).
+     Công cụ thử lần lượt từng tài khoản.
+     Cột "Tài khoản" cho biết camera đăng nhập được bằng user nào
+     (trùng user thì ghi "admin (mật khẩu #2)" = mật khẩu ở dòng admin thứ 2).
+   - Bấm "Quét" -> kết quả hiện dần. Cột "Dải" cho biết IP thuộc dải nào (IP nằm trong nhiều dải: lấy dải đầu tiên);
+     ô "Lọc theo dải" phía trên bảng để chỉ xem một dải. "Xuất Excel" xuất đúng thứ tự và bộ lọc đang xem.
+   - Quét xong, các camera "OK" được tự đưa vào DANH SÁCH CAMERA DÙNG CHUNG cho 3 tab mới
+     (mục 8–10). Danh sách được lưu lại, lần sau mở không cần quét lại.
+   - "🔍 Phân tích hệ thống" (sau khi quét): kiểm tra các thiết bị "OK" – CHỈ ĐỌC, không ghi gì xuống thiết bị:
+       kết nối/đăng nhập ONVIF, lệch giờ (>60 giây cảnh báo), từng luồng (mã hoá, độ phân giải, fps, bitrate
+       – cảnh báo fps cao, bitrate quá cao/thấp, chưa dùng H.265…), ảnh snapshot, cùng model khác firmware.
+       Đầu ghi Hikvision/Dahua: đọc thêm ổ cứng (dung lượng, trạng thái lỗi) và từng kênh (online, đang ghi hay không)
+       qua API HTTP của hãng. Màu dòng: xanh Đạt · cam Cảnh báo · đỏ Lỗi. Tick "Chỉ hiện cảnh báo / lỗi" để lọc,
+       "⟳ Kiểm lại", "💾 Xuất Excel" (có cột Khuyến nghị).
+     + "🛠 Sửa cảnh báo…": liệt kê các cảnh báo TỰ SỬA ĐƯỢC (lệch giờ / sai múi giờ, luồng video chưa đúng khuyến nghị)
+       với cột "Hiện tại" -> "Sẽ đổi thành"; bỏ tick mục không muốn sửa rồi bấm "Sửa N mục đã chọn" (có hỏi xác nhận).
+       Cảnh báo phải xử lý tay (HDD lỗi, kênh mất kết nối, kênh không ghi…) liệt kê riêng bên dưới.
+       Cài đặt video cũ được sao lưu – khôi phục ở tab Xem & điều khiển -> Cài đặt video -> Khôi phục.
+     + "🕒 Đồng bộ giờ…": đặt giờ cho các thiết bị đã tick theo NGUỒN GIỜ:
+         · Máy tính này
+         · Thiết bị (đầu ghi / server ONVIF) – mặc định đầu ghi đầu tiên: cả hệ thống theo giờ đầu ghi
+         · Máy chủ NTP (IP / tên miền): đặt giờ ngay rồi chuyển thiết bị sang tự lấy giờ NTP
+       "Kiểm tra nguồn" cho biết giờ nguồn lệch máy tính bao nhiêu. Tick "Sửa luôn múi giờ" để sửa thiết bị sai múi giờ
+       (giờ trên hình sai dù đồng hồ đúng). Giờ / NTP cũ được ghi vào backup\<IP>_time_<ngày_giờ>.json.
+       Xong tự Kiểm lại. Tài khoản cần quyền Admin/Operator.
+
+3. TAB "PING VÀ TÌM KIẾM" – thẻ "Ping dải IP" (như trước) + thẻ "Bắt & lọc gói tin"
+   - Nhập dải IP, bấm "Ping": Online/Offline, phản hồi (ms), TB (ms), Mất (%), Gửi/Nhận, TTL, MAC, tên máy.
+   - PING LIÊN TỤC ĐỂ THEO DÕI: tick "Ping liên tục, mỗi … giây" rồi bấm Ping; chạy đến khi bấm Dừng.
+       + Dòng XANH = đang online, dòng ĐỎ = đang mất kết nối.
+       + Cột "Đổi trạng thái" ghi thời điểm IP mất/có lại kết nối gần nhất.
+       + Thanh trạng thái báo "⚠ vừa mất: …" / "✓ có lại: …"; tick "Kêu bíp" để có tiếng báo.
+       + Bấm tiêu đề "Trạng thái" để đưa các IP mất kết nối lên đầu.
+   - "Ẩn IP chưa từng online": bỏ tick để xem cả các IP không có thiết bị.
+   - "Tra tên máy": lấy tên máy tính/thiết bị (chậm hơn).
+   - Có cột "Dải" và "Lọc theo dải" như tab Quét. Tick "Xuất Excel chỉ IP online" nếu chỉ cần IP đang online.
+
+3a. THẺ "BẮT & LỌC GÓI TIN" (trong tab Ping và Tìm kiếm) – tìm thiết bị theo IP, MAC, tên… giống Wireshark
+   - CÓ NPCAP (driver của Wireshark, cài từ npcap.com): bắt toàn bộ gói tin trên card mạng đã chọn – thấy ARP, DHCP,
+     LLDP… và MAC của mọi thiết bị cùng mạng. Ô "Lọc khi bắt (BPF)" tuỳ chọn, cú pháp như Wireshark (vd: host 192.168.1.64).
+     "💾 Lưu .pcap" mở lại được bằng Wireshark.
+   - CHƯA CÓ NPCAP -> chế độ NGHE + DÒ (không cần cài, không cần quyền Admin): app nghe các cổng quảng bá
+     (Hikvision SADP 37020, ONVIF 3702, SSDP 1900, mDNS 5353, Dahua 37810) và gửi gói dò để camera / đầu ghi TỰ KHAI
+     IP, MAC, model, serial, firmware – kể cả thiết bị đang ở DẢI IP KHÁC (vd camera mới còn IP mặc định 192.168.1.64).
+     "📡 Gửi gói dò" gửi lại lúc nào cũng được. "📋 Thêm bảng ARP máy này" thêm cặp IP–MAC máy tính đang biết.
+   - "📂 Mở file .pcap…": mở file .pcap / .pcapng đã bắt bằng Wireshark để lọc, tìm thiết bị.
+   - LỌC / TÌM: gõ rồi Enter. Ô xanh = đúng, ô đỏ + câu báo lỗi = sai cú pháp. Ví dụ:
+       192.168.1.64            gói có IP này (nguồn, đích hoặc thiết bị tự khai)
+       bc:ad:28                MAC bắt đầu bằng bc:ad:28 (lọc theo hãng)
+       ip==192.168.1.0/24      cả dải · ip.src== / ip.dst==  · mac== / eth.src== / eth.dst==
+       arp · dhcp · sadp · onvif · ssdp · rtsp · http · lldp · icmp · tcp · udp
+       tcp.port==554 · udp.port==37020 · frame.len>1000
+       sadp or onvif · not arp · (arp or dhcp) and bc:ad:28 · chữ bất kỳ (tên, model, hãng)
+     Nút nhanh: Camera tự khai · ARP · DHCP · RTSP / HTTP · Bỏ lọc.
+   - Bảng "Thiết bị phát hiện": MAC, IP, hãng (theo MAC), tên / model, giao thức, số gói. Bấm 1 dòng = lọc gói của
+     thiết bị đó. Bấm 1 gói = xem chi tiết + mã hex. "📊 Xuất Excel" gồm 2 sheet Thiết bị + Gói tin (đang lọc).
+
+3b. "📊 XUẤT EXCEL TỔNG HỢP" (nút ở thanh trên cùng, dùng được từ mọi tab)
+   - Một file nhiều sheet, tên mặc định QuetCamera_TongHop_<năm tháng ngày_giờ phút>.xlsx:
+       Tong_hop     : mỗi IP một dòng, gộp kết quả Ping + ONVIF (Dải, IP, MAC, Tên máy, ping, Hãng, Model, Serial,
+                      Tài khoản = chỉ tên user, KHÔNG ghi mật khẩu, Trạng thái ONVIF)
+       Camera_ONVIF : bảng tab Quét    ·   Ping_IP : bảng tab Ping
+       Theo_dai     : mỗi dải một dòng: số địa chỉ, số online, số camera OK, số sai tài khoản, số không có ONVIF
+       Theo_hang    : mỗi Dải × Hãng (MAC): số thiết bị, số online, số camera ONVIF OK
+       Thong_tin    : thời điểm, máy quét, phiên bản, các dải đã quét
+   - Sheet nào chưa có dữ liệu (vd chưa ping) vẫn có, ghi "Chưa có dữ liệu".
+
+4. THAO TÁC TRÊN BẢNG
+   - Mặc định sắp xếp theo IP.
+   - Bấm tiêu đề cột để sắp xếp; bấm lại cột đó để đảo chiều (▲ tăng / ▼ giảm).
+   - Sắp xếp nhiều cột: bấm lần lượt các cột, cột bấm SAU CÙNG được ưu tiên trước.
+       Ví dụ: bấm "Model" rồi bấm "Hãng"  ->  sắp theo Hãng, cùng hãng thì theo Model.
+       Số nhỏ cạnh mũi tên (▲1, ▲2) là thứ tự ưu tiên.
+   - "↺ Sắp theo IP" để về mặc định.
+   - Cột IP có QUẢ CẦU XANH: di chuột vào hiện bàn tay, BẤM để mở trang web của IP đó
+     (nhấp đúp vào chỗ khác trên dòng cũng mở web).
+   - Xuất Excel giữ đúng thứ tự đang sắp xếp.
+
+5. TỰ LƯU THIẾT LẬP
+   - Dải IP, các dải đã dùng, cổng, tài khoản, tuỳ chọn ping, kích thước cửa sổ, danh sách camera,
+     cấu hình mắt cá, bố cục Live view được lưu cho lần mở sau
+     (file %APPDATA%\QuetCamera\settings.json).
+   - Mật khẩu được MÃ HOÁ theo tài khoản Windows đang đăng nhập (người khác/máy khác không đọc được).
+
+6. TỰ CẬP NHẬT
+   - Khi mở, công cụ tự kiểm tra bản mới (cần Internet). Có bản mới sẽ hỏi
+     "Cập nhật ngay?" -> bấm Yes: tự tải, tự thay file và mở lại.
+   - Nút "⟳ Kiểm tra cập nhật" và "ⓘ Giới thiệu" ở góc TRÊN BÊN PHẢI, cạnh số phiên bản.
+   - Nếu lỗi, xem nhật ký: %TEMP%\quetcamera_update.log
+
+7. Ý NGHĨA CỘT "TRẠNG THÁI" (tab Quét camera)
+   - OK                                   : đã lấy được hãng, model, firmware, serial
+   - Sai cả N tài khoản (hoặc lệch giờ)   : có ONVIF nhưng không đăng nhập được
+       -> kiểm tra mật khẩu; một số camera phải BẬT ONVIF và tạo user ONVIF riêng
+   - Có thiết bị, không thấy ONVIF        : có thiết bị (PC, switch, NVR, camera tắt ONVIF…)
+
+8. TAB "HÌNH ẢNH & FOCUS" – chỉnh thông số hình ảnh, Auto Focus nhiều camera cùng lúc
+   - Bên trái là danh sách camera dùng chung. "＋ Thêm camera tay" để thêm camera không quét được
+     (nhập IP, cổng ONVIF, user, mật khẩu). "✕ Xoá khỏi danh sách" chỉ xoá khỏi app, không đụng camera.
+   - CHỌN CAMERA: bấm ô ☐ đầu dòng để chọn từng camera; tick "Chọn tất cả" (hoặc bấm tiêu đề cột ☑)
+     để chọn/bỏ toàn bộ các dòng đang hiện.
+   - Bấm một dòng = "camera đang trỏ": app đọc thông số của camera đó, hiện ảnh chụp nhỏ (làm mới mỗi giây),
+     thanh trượt lấy đúng dải min–max của camera (vd Độ sáng [0–100]).
+   - Mỗi thông số có ô "Áp dụng": CHỈ thông số được tick mới ghi. Kéo thanh trượt/đổi chế độ là tự tick.
+     Thông số: Độ sáng, Tương phản, Bão hoà màu, Độ nét, IrCut (ON/OFF/AUTO), WDR, Bù sáng ngược (BLC),
+     Phơi sáng (AUTO/MANUAL, thời gian, Gain, Iris), Cân bằng trắng (AUTO/MANUAL, Cr/Cb), Focus (AUTO/MANUAL).
+   - "✔ Áp dụng cho N camera đã chọn": ghi song song tối đa 8 camera, cột "Kết quả" báo từng camera:
+       OK | OK (Không hỗ trợ IrCut) | Thông số X ngoài dải [a–b] | Lỗi: …
+   - "◎ Auto Focus N camera đã chọn": camera ống kính motor tự lấy nét 1 lần
+     (ONVIF; Honeywell/Dahua và Vivotek có thêm lệnh riêng của hãng). Ống kính cố định báo "Không hỗ trợ".
+   - Focus − / + và Zoom − / +: GIỮ nút = chạy liên tục, NHẢ = dừng (camera đang trỏ).
+   - AN TOÀN: trước MỌI lần ghi, cấu hình cũ được sao lưu vào %APPDATA%\QuetCamera\backup\<IP>_<ngày_giờ>.xml.
+     "↶ Khôi phục (trước lần chỉnh gần nhất)" ghi lại bản sao lưu gần nhất cho các camera đã chọn.
+     "⏮ Phục hồi bản gốc (trước lần chỉnh đầu)" ghi lại bản sao lưu CŨ NHẤT = thông số ban đầu của camera.
+     "🗂 Chọn bản sao lưu…" (camera đang trỏ): danh sách mọi bản sao lưu theo thời gian, xem thông số chính, chọn bản để ghi lại.
+   - "💾 Xuất Excel": thông số hiện tại của các camera đã chọn (không chọn = tất cả).
+   - Tài khoản ONVIF cần quyền Operator/Admin mới ghi được.
+
+9. TAB "XEM & ĐIỀU KHIỂN" – xem luồng chính, điều khiển PTZ, camera mắt cá
+   - Chọn camera ở danh sách trái -> xem luồng chính, hình co giãn theo cửa sổ.
+   - PTZ (chỉ hiện với camera có PTZ): bàn phím 8 hướng + ⌂ Home, Zoom ±, thanh Tốc độ.
+     GIỮ nút = quay, NHẢ = dừng. Bấm vào hình rồi dùng PHÍM MŨI TÊN cũng điều khiển được.
+     Preset: chọn rồi "Gọi" (hoặc nhấp đúp); nhập tên rồi "Lưu" = tạo preset MỚI (không ghi đè preset có sẵn).
+   - Focus: Auto Focus, Focus − / + (giữ/nhả).
+   - MẮT CÁ: tick "Camera mắt cá", chọn Kiểu lắp (Trần / Tường / Bàn) và Chế độ:
+       1O gốc · 1P panorama 360° · 2P hai nửa 180° · 4R 4 vùng · 1O3R gốc + 3 vùng
+     App tự dò tâm và bán kính vòng tròn ảnh; sai thì sửa tay ô Tâm X / Y / Bán kính hoặc bấm "Tự dò".
+     Trên vùng R: KÉO CHUỘT = đổi hướng nhìn, CUỘN CHUỘT = zoom ảo. Thiết lập lưu theo từng IP.
+   - Thẻ "Cài đặt video" (bên phải, cạnh thẻ Điều khiển): đọc và chỉnh từng luồng (Luồng chính/phụ/thứ 3):
+     Mã hoá (H.264/H.265), Độ phân giải, Kiểu bitrate (CBR/VBR), Chất lượng, Tốc độ khung hình, Bitrate tối đa, GOP.
+     Các lựa chọn lấy đúng theo khả năng camera. "★ Khuyến nghị": luồng chính độ phân giải cao nhất, chất lượng cao,
+     10–15 fps, 1–4 Mbps theo số megapixel (H.265 nếu có, VBR); luồng phụ ~640 ngang, 10 fps, 512 kbps.
+     "Áp dụng cho camera khác…": hộp tick camera – ô "Loại camera" (hãng + model) mặc định là loại đang xem và tick sẵn
+     cả loại; bấm từng dòng để tick/bỏ; "Chọn tất cả (đang hiện)" = cả loại đang lọc (chọn "— Tất cả loại —" = mọi camera);
+     tick được cả camera khác loại (dòng dưới báo số camera loại khác).
+     "✔ Áp dụng" / "Áp dụng cho camera khác…": trước khi ghi, cấu hình video cũ được sao lưu
+     (backup\<IP>_video_<ngày_giờ>.json); "↶ Khôi phục" ghi lại bản sao lưu video gần nhất.
+
+9b. TAB "ĐƯỜNG TRUYỀN & LƯU TRỮ" – tính băng thông và ổ cứng
+   - Nhóm camera: số lượng, độ phân giải, mã hoá, fps, chất lượng, giờ ghi/ngày, % thời gian có chuyển động
+     (ghi theo chuyển động) -> bitrate ước tính (sửa tay được). "⤓ Lấy từ camera đã quét" lấy đúng cài đặt thật.
+   - SỬA THÔNG SỐ NHÓM: BẤM vào ô (Nhóm, Số cam, Độ phân giải, Chuẩn nén, FPS, Chất lượng, Mbps/cam, Giờ/ngày, % ghi)
+     để sửa ngay trong bảng (ô có danh sách thì danh sách tự mở, chọn là lưu) – Enter lưu, Esc huỷ, tính lại tức thì. Hoặc chọn dòng rồi sửa ở khung
+     "Sửa nhóm đang chọn" bên dưới -> "Cập nhật nhóm". Cột Mbps nhóm / GB/ngày tự tính, không sửa.
+   - Thiết lập: số ngày lưu (nút nhanh 7/15/30/60/90), RAID (không RAID / RAID 1 / 5 / 6 / 10), dung lượng mỗi ổ,
+     % dự phòng, số khe ổ tối đa, số người xem từ xa.
+   - Kết quả: tổng Mbps, GB/ngày, TB/tháng, dung lượng cần, SỐ Ổ CỨNG (đã trừ ~7% định dạng và phần RAID),
+     số ngày thực tế lưu được, khuyến nghị switch/uplink; bảng so sánh các mức RAID. "💾 Xuất Excel".
+
+10. TAB "LIVE VIEW" – xem nhiều camera, nhiều màn hình, zoom bằng chuột
+   - Lưới 1 · 4 · 8 (1 lớn + 7 nhỏ) · 16 · 32 (8×4) · 64 (8×8). Từ 9 ô trở lên tự dùng LUỒNG PHỤ cho nhẹ máy.
+   - 🎥 NGUỒN VIDEO OBS / WEBCAM / URL: nút "Thêm nguồn video (OBS / Webcam)…" (tab Live view và Xem & điều khiển):
+       ① Webcam / USB / OBS Virtual Camera: chọn thiết bị (⟳ Tìm lại). OBS: bấm "Start Virtual Camera" trước.
+       ② OBS qua mediamtx: OBS đẩy SRT (cổng 8890) hoặc RTMP (cổng 1935) lên máy chạy mediamtx, app đọc lại bằng RTSP 8554
+          (hoặc RTMP). Nhập IP máy mediamtx + đường dẫn (vd obs) -> hộp thoại hiện sẵn cấu hình dán vào OBS
+          (Settings -> Stream -> Custom: Server / Stream Key), nút "📋 Chép cấu hình OBS".
+       ③ URL trực tiếp: rtsp:// rtmp:// http:// udp://.
+       ④ Video (file .mp4 / .mkv / .avi / .mov…): phát lặp lại; tick "Có âm thanh của file".
+       ⑤ Màn hình máy tính: chọn màn hình làm nguồn phát (quay đúng màn hình đó). Âm thanh: "Không có", "Âm thanh
+          Windows – Stereo Mix" (tiếng đang phát trên máy – bật Stereo Mix ở Sound -> Recording nếu chưa thấy) hoặc
+          "Sound card – Line-in / Mic". Tick "Không cho cửa sổ Live View vào màn hình này" (mặc định): cửa sổ tách,
+          F11, "Sang màn hình…", "Trải ra tất cả màn hình" bỏ qua màn hình đó; kéo cửa sổ Live View vào thì tự bật về.
+       NGHE TIẾNG: chuột phải ô nguồn có âm thanh -> "🔊 Nghe âm thanh nguồn này" (mỗi lúc chỉ 1 nguồn có tiếng),
+       mép phải ô hiện vạch mức âm "TIẾNG"; "🔇 Tắt âm thanh" để tắt.
+       "🔍 Thử kết nối" báo có hình chưa (độ phân giải). Nguồn video vào danh sách camera dùng chung (biểu tượng 🎥),
+       kéo vào ô Live view / Video Wall như camera. Nguồn video không có ONVIF: không hiện ở tab Hình ảnh & Focus,
+       Phân tích, Cài đặt video. Xoá: chuột phải nguồn ở danh sách Live view -> Xoá khỏi danh sách.
+       (mediamtx là phần mềm riêng, tải tại github.com/bluenviron/mediamtx – chạy trên máy nhận luồng.)
+   - Mỗi ô: góc trái trên "Nguồn N: Tên của nguồn"; góc phải dưới luôn có tình trạng kết nối + tốc độ luồng phát
+     (● xanh = đang phát · kbps/Mbps · fps; ● vàng = đang kết nối / không có hình mới; ● đỏ = mất kết nối, số lần thử lại).
+   - "ℹ Thông tin camera" (bật/tắt): mỗi ô hiện chuẩn nén · độ phân giải · fps · tốc độ truyền (kbps / Mbps);
+     có lỗi thì viền đỏ + dòng cảnh báo: mất kết nối (lý do), không có hình mới, đã kết nối lại N lần, FPS thấp,
+     tốc độ truyền rất thấp.
+   - "📊 Sức khoẻ máy" (bật/tắt): thanh dưới thanh công cụ – CPU máy, RAM (đã dùng / tổng), CPU + RAM của app,
+     từng ổ đĩa (% dùng, còn trống), tổng số luồng + tổng tốc độ, số luồng có cảnh báo. Xanh = ổn, cam ≥ 80%, đỏ ≥ 90%.
+   - CHỌN LƯỚI: ô thả xuống "Lưới:" – bấm vào là sổ danh sách bố cục phổ biến: 1 · 2 (1×2) · 3 (1 lớn + 2) · 4 · 6 (1 lớn + 5)
+     · 8 (1 lớn + 7) · 9 (3×3) · 10 (2 lớn + 8) · 12 (4×3) · 13 (1 lớn giữa + 12) · 16 · 20 (5×4) · 25 · 32 (8×4) · 36 (6×6)
+     · 64 · 🧱 Video Wall. Ô lớn của bố cục 6/8/10/13 dùng luồng chính, ô nhỏ từ 9 ô trở lên dùng luồng phụ.
+   - THÊM NHIỀU CAMERA: Ctrl / Shift + bấm để chọn nhiều camera ở danh sách trái, rồi "➕ Đưa camera đã chọn vào ô trống"
+     (hoặc nhấp đúp lên một camera trong nhóm đã chọn). Hết ô thì lưới tự tăng (Video Wall: tự thêm ô).
+   - Ô GIỮ CHỖ (ĐỂ CHỜ): chuột phải ô trống -> "📌 Giữ ô trống để chờ camera…" (ô đang có camera: "Bỏ camera, giữ ô trống").
+     Nhấp đúp / thêm nhiều camera sẽ BỎ QUA ô này. Ghi IP camera đang chờ (vd 192.168.1.70) -> khi camera đó có trong
+     danh sách (quét thấy) sẽ tự vào đúng ô. Chuột phải ô giữ chỗ -> "Bỏ giữ chỗ". Ô giữ chỗ lưu cùng bố cục.
+   - CẬP NHẬT BỐ CỤC: đang mở một bố cục đã lưu thì nút "Lưu" thành "💾 Cập nhật" – bấm là ghi đè bố cục đó bằng màn hình
+     hiện tại (có thông báo "Đã cập nhật bố cục …"). "Lưu thành…" trùng tên bố cục khác sẽ hỏi trước khi ghi đè.
+   - 🧱 VIDEO WALL (chọn ở ô "Lưới"): các ô đặt TỰ DO, chồng lên nhau được (PIP – hình trong hình).
+       + Bấm "Video Wall": các ô giữ đúng vị trí + camera của lưới đang xem. Ô "mẫu" (29 mẫu): PIP (1 ô + 1/2/3/4 PIP,
+         2 ô + PIP giữa), mẫu lớn (1 lớn + 16 (5×5), 1 lớn giữa + 32 (6×6), 1 lớn giữa + 20, 2 lớn + 16, 4 lớn + 20,
+         3 lớn hàng trên + 18) và mọi bố cục lưới (2 … 64 ô: 4×4, 5×5, 6×6, 8×4, 8×8, 1 lớn giữa + 12…).
+       + "hoặc lưới C × H  [Tạo]": lưới tuỳ chọn tới 8 cột × 8 hàng (64 ô), vd 8×6 cho màn hình ghép rộng.
+       + Tick "✏ Sửa bố cục": KÉO GIỮA Ô = di chuyển, KÉO CẠNH / GÓC = đổi kích thước (con trỏ đổi hình theo vùng).
+         "Dính cạnh": cạnh ô tự hít vào cạnh ô khác / mép khung khi đến gần (hiện đường dóng màu xanh);
+         "Bắt dính lưới": canh theo lưới 48 phần. Bỏ tick "Sửa bố cục" để quay lại zoom / kéo hình như thường.
+         Ô đang chọn (khung vàng) NỔI LÊN TRÊN khi sửa để dễ kéo; thứ tự chồng đã lưu không đổi. Ô PIP bị ô đang chọn
+         che: bấm nhả (không kéo) đúng chỗ PIP là chọn PIP.
+       + "＋ Thêm ô PIP", "⬆ Ô chọn lên trên", "✕ Xoá ô chọn"; chuột phải ô -> 🧱 Video Wall: lên trên cùng (PIP),
+         xuống dưới cùng, phóng hết khung, nhân đôi, xoá. Kéo camera từ danh sách thả vào ô nào thì hiện ở ô đó
+         (ô nằm trên được chọn trước).
+       + Ô to (≥ 20% khung) tự dùng luồng chính, ô PIP nhỏ dùng luồng phụ. Video Wall lưu cùng Bố cục (Lưu / Lưu thành…),
+         tách cửa sổ / F11 giữ nguyên Wall.
+   - KÉO camera từ danh sách bên trái THẢ vào ô của MỌI cửa sổ, kể cả cửa sổ ở màn hình khác
+     (nhấp đúp tên camera = đưa vào ô trống đầu tiên). Chuột phải ô: đổi camera, luồng, mắt cá, zoom quang, xoá.
+   - BỐ CỤC = cửa sổ chính + các cửa sổ tách (số ô, camera, luồng, zoom số từng ô, màn hình, vị trí, toàn màn hình).
+     Tên bố cục hiện ở ô "Bố cục" và trên TIÊU ĐỀ mọi cửa sổ: "Live view – <tên> – Màn hình 2 – 16 ô".
+     Chưa đặt tên = "(chưa lưu)". Có thay đổi chưa lưu thì có dấu * . "Lưu" / "Lưu thành…" / "Xoá".
+     Chọn bố cục khác: các cửa sổ tách cũ đóng lại, mở đúng bộ cửa sổ của bố cục mới, đúng màn hình.
+     Mở app tự khôi phục bố cục lần trước. Màn hình đã lưu không còn -> cửa sổ về màn hình chính (có báo).
+   - "⧉ Tách cửa sổ": cửa sổ mới GIỐNG HỆT lưới đang xem, tự đặt sang màn hình chưa có cửa sổ Live view.
+     Nút "▾" bên cạnh: Tách lưới hiện tại · Cửa sổ trống (chọn số ô) · Sang màn hình ▸ (toàn màn hình trên màn hình đó)
+     · Trải ra tất cả màn hình (mỗi màn hình phụ một cửa sổ toàn màn hình).
+     Cửa sổ tách có ô "Màn hình" (chọn là chuyển ngay sang màn hình đó), nút Toàn màn hình, nút Đóng.
+   - F11 / Esc:
+       + F11 ở tab Live view: mở cửa sổ toàn màn hình đúng lưới + camera + tên bố cục, trên màn hình đang chứa
+         cửa sổ chính. Bấm F11 lần nữa hoặc Esc là đóng cửa sổ đó, quay về tab.
+       + F11 ở cửa sổ tách: chỉ cửa sổ đó bật/tắt toàn màn hình, trên màn hình nó đang đứng (không mở thêm cửa sổ).
+       + Esc ở cửa sổ tách: thoát toàn màn hình (không đóng). Toàn màn hình: đưa chuột lên mép trên 1 giây
+         thì hiện lại thanh công cụ.
+   - ZOOM BẰNG CHUỘT:
+       + Cuộn chuột trên một ô trong lưới: ZOOM SỐ (×1 -> ×20) quanh đúng điểm con trỏ; kéo chuột trái để di chuyển;
+         phím 0 (hoặc Home) = bỏ zoom. Ctrl + cuộn = zoom quang (ống kính camera) nếu camera có.
+       + Nhấp đúp một ô = phóng to 1×1 (luồng chính); cuộn chuột lúc này: camera có ống kính motor/PTZ thì ZOOM QUANG
+         trước, hết tele thì tự chuyển sang ZOOM SỐ đến ×20; lăn xuống thì zoom số về ×1 trước rồi mới zoom quang ra.
+         Shift + cuộn = chỉ zoom số. Ngừng zoom quang thì camera tự Auto Focus (nếu không để AF tự động).
+       + Góc trên phải ô hiện "🔍 Quang 35%", "🔍 Quang tối đa · Số ×4,0" hoặc "🔍 Số ×6,3".
+       + Zoom số > ×2 tự chuyển sang luồng chính (luồng phụ không cho quá ×4 vì vỡ hình).
+       + TRẢ ỐNG KÍNH: khi thoát 1×1, đóng cửa sổ F11, bấm 0/"Bỏ zoom" hoặc đóng app, ống kính được trả về đúng vị trí
+         ban đầu rồi Auto Focus (camera đang ghi hình). Tick "Giữ zoom quang khi thoát" nếu muốn giữ góc mới.
+
+11. HÃNG THIẾT BỊ THEO MAC, ĐOÁN LOẠI THIẾT BỊ
+   - Bảng tab Quét và tab Ping có thêm cột "Hãng (MAC)", "Loại (đoán)", "Tin cậy" (Cao / Trung bình / Thấp).
+     Tick "Hiện cột Căn cứ / Nguồn MAC" để xem căn cứ đoán (vd "MAC Vivotek + ONVIF + cổng 554") và MAC lấy từ đâu
+     (ARP máy / ONVIF / Bảng switch). Lọc theo "Hãng (MAC)" và "Loại" cạnh bộ lọc Dải.
+   - Hãng tra theo dữ liệu chính thức IEEE (tiền tố 24/28/36 bit). Camera bán lại (OEM) có thể mang MAC của hãng gốc:
+     khi ONVIF trả tên hãng thì loại thiết bị dựa vào ONVIF, cột Căn cứ ghi "MAC: <hãng gốc> · ONVIF: <hãng bán>".
+   - "MAC ngẫu nhiên / quản trị cục bộ": điện thoại/laptop bật Wi-Fi riêng tư hoặc máy ảo – không đoán được hãng.
+   - Tab Ping: tick "Dò cổng để đoán loại thiết bị" (mặc định tắt) để thử vài cổng (554, 9100, 3389, 5000…) trên IP online
+     – chỉ mở kết nối rồi đóng, không gửi dữ liệu. Có cổng thì độ tin cậy cao hơn.
+   - MAC CỦA THIẾT BỊ KHÁC VLAN: máy tính chỉ thấy MAC cùng lớp mạng. Bấm "📋 Dán bảng ARP/MAC từ switch", dán kết quả
+     "show arp" / "show ip arp" của core (Cisco, Hirschmann, DrayTek…), "arp -a", hoặc mở file .txt/.csv có cột IP và MAC
+     -> "Áp dụng": điền MAC còn trống (Nguồn MAC = "Bảng switch"). App KHÔNG đăng nhập switch, không lưu mật khẩu.
+   - Chuột phải một dòng: "Sao chép MAC", "Tra hãng MAC" (tiền tố, tên tổ chức đầy đủ, ngày dữ liệu).
+   - Menu "Trợ giúp": "Tra hãng MAC…" (nhập MAC bất kỳ), "Cập nhật dữ liệu hãng MAC" (tải lại từ IEEE, cần Internet;
+     mất mạng thì vẫn dùng dữ liệu đang có). Ngày dữ liệu hiện trong "Giới thiệu". Mỗi bản phát hành mới cũng có dữ liệu mới.
+   - Excel tổng hợp có thêm cột Hãng (MAC), Loại, Tin cậy, Căn cứ, Nguồn MAC và sheet "Theo_hang"
+     (mỗi Dải × Hãng: số thiết bị, số online, số camera ONVIF OK).
+
+12. TỰ CẬP NHẬT BẰNG DÒNG LỆNH (bảo trì)
+   - QuetCamera.exe --update-check : in phiên bản đang chạy / trên mạng (mã thoát 10 = có bản mới).
+   - QuetCamera.exe --update-apply : tải bản mới, kiểm tra SHA-256, thay file, chạy lại; nhật ký %TEMP%\quetcamera_update.log
+
+Dòng lệnh:
+   QuetCamera.py --range 192.168.1.1-254 --cred admin:123 --cred admin:456 --out DanhSach.xlsx
+   QuetCamera.py --ping 192.168.1.1-254 --out Ping.xlsx
+   QuetCamera.py --range-file ranges.txt --ping --cred admin:123 --out TongHop.xlsx   (ping + ONVIF, Excel tổng hợp)
+   QuetCamera.py --mac-lookup 00:11:22:33:44:55      (tra hãng theo MAC)
+   QuetCamera.py --selftest thu_muc_anh     (tự kiểm tra giao diện với camera giả, dùng cho bảo trì)
