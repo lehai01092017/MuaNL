@@ -20,6 +20,18 @@ PTZ chuột phải Live view. Exe thử: `dist_phan_tich_luu_tru\QuetCamera.exe`
 - Quy tắc Claude chung: `scripts/quy-tac-claude/` – máy công ty chạy
   `powershell -ExecutionPolicy Bypass -File scripts\quy-tac-claude\cai-dat.ps1` một lần.
 
+### Xong thêm (05/12/2026) – đều trên nhánh này, exe mới nhất: dist_nguon_obs\QuetCamera.exe (selftest 39/39)
+- Tab "Ping và Tìm kiếm": thẻ Bắt & lọc gói tin (`qc_capture.py`, `qc_tabs_capture.py`) – Npcap hoặc Nghe + Dò.
+- Live view: Video Wall (`wall_*` trong qc_liveview), ô giữ chỗ (`holds`), thêm nhiều camera, nút Cập nhật bố cục,
+  chọn lưới bằng ô thả xuống, ô active nổi trên khi sửa Wall.
+- Nguồn video OBS / Webcam / URL (`qc_sources.py`): DirectShow (webcam, OBS VirtualCam), OBS -> mediamtx (SRT/RTMP), URL.
+- Tab Lưu trữ: bấm 1 lần vào ô để sửa nhóm.
+
+### Việc tiếp theo (chưa làm)
+- NDI (cần NDI Runtime) – anh hẹn làm sau.
+- Thử thật: OBS VirtualCam + mediamtx với OBS thật; Npcap; đặt giờ/NTP, encoder, API HDD trên thiết bị thật.
+- Chạy selftest webcam thật: `$env:QC_SELFTEST_WEBCAM="1"` (pytest: `QC_TEST_WEBCAM=1`).
+
 ### Ghi chú
 - Commit: add từng file, message qua file + `git commit -F`; không commit `dist*`.
 - Chưa kiểm thiết bị thật: API Hikvision/Dahua, ghi encoder, đặt giờ/NTP qua ONVIF.
