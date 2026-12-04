@@ -9,7 +9,12 @@
 - Cần anh quyết: có làm NDI không (cần NDI Runtime trên máy).
 
 - MỚI (05/12): nhánh `feat/video-wall-bo-cuc` (Video Wall 29 mẫu + lưới tuỳ chọn 8×8) ĐÃ gộp `quet-camera` theo lệnh
-  anh = bản v2.4. Bản v2.3 trước đó: GitHub Actions build đạt.
+  anh = bản v2.4 (GitHub Actions build đạt).
+- ĐANG LÀM: nhánh `feat/nguon-man-hinh` (d2891da, CHƯA gộp `quet-camera`): Live View thêm nguồn Video (file, nhiều loại,
+  có tiếng) + Màn hình máy tính (gdigrab) có chọn âm thanh (Stereo Mix = âm thanh Windows / sound card), nghe 1 nguồn
+  mỗi lúc + vạch mức âm (`qc_audio.py`, winmm qua ctypes); màn hình làm nguồn phát thì cửa sổ Live View không vào được.
+  216 test + selftest 45/45 đạt; exe thử `dist_nguon_man_hinh`. Chưa thử: nhiều màn hình thật (máy này 1 màn hình,
+  thử bằng QC_FAKE_MONITORS), Stereo Mix (máy này chưa bật). Anh nói "chưa tắt máy, cần sửa tiếp".
 
 ## Cập nhật
 - 05/12/2026 · nhánh `quet-camera` = `feat/phan-tich-luu-tru` (gộp thẳng; code 91059a8, bàn giao ed13de9 + commit này).
