@@ -1,6 +1,6 @@
 # CHANGELOG – QuetCamera
 
-## Chưa phát hành (nhánh feat/nguon-man-hinh)
+## v2.5 – 05/12/2026 (bản build 1.x trên GitHub)
 - **Live View – nguồn Video (file) và Màn hình máy tính**: quay 1 màn hình làm nguồn phát; chọn âm thanh (âm thanh
   Windows qua Stereo Mix hoặc sound card), video file lấy tiếng trong file; nghe tiếng 1 nguồn mỗi lúc + vạch mức âm.
   Màn hình đang làm nguồn phát: cửa sổ Live View không vào được (tách cửa sổ, F11, trải màn hình, kéo vào đều bị chặn).

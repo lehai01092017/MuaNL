@@ -1,11 +1,12 @@
 # HANDOVER – QuetCamera
 
 ## Tóm tắt (cho anh)
-- Nhánh `feat/nguon-man-hinh` (CHƯA gộp `quet-camera`, máy công ty chưa nhận): Live View thêm nguồn **Video (file)** và
+- v2.5 (05/12/2026): nhánh `feat/nguon-man-hinh` ĐÃ gộp `quet-camera` theo lệnh anh → GitHub Actions build, máy công ty
+  tự cập nhật. Gồm: Live View thêm nguồn **Video (file)** và
   **Màn hình máy tính** có âm thanh; màn hình làm nguồn phát thì cửa sổ Live View không vào được; nhãn ô (nguồn = "Nguồn N:
   Tên", camera = IP như cũ, tên dài cắt "…"); góc phải dưới mỗi ô hiện tình trạng kết nối + tốc độ; báo lỗi file video
   (OneDrive chưa tải về / không giải mã); thanh tình trạng máy ở dưới cùng, 1 dòng, có GPU + Mạng.
-- Cần anh quyết: gộp nhánh này vào `quet-camera` (= phát hành cho máy công ty) khi anh thấy ổn.
+- Cần anh quyết: không có.
 - Exe thử: `dist_nguon_man_hinh3\QuetCamera.exe` (chưa mở chạy thử exe; đã kiểm bằng mã nguồn).
 
 ## Cập nhật
@@ -15,11 +16,10 @@
   → 45/45 bước đạt.
 
 ## Đang làm dở
-- Không có. Mọi việc đã commit + push trên `feat/nguon-man-hinh`.
+- Không có. Đã gộp + push `quet-camera`.
 
 ## Việc kế tiếp
-1. Anh xem exe `dist_nguon_man_hinh3`; anh bảo gộp thì: `git checkout quet-camera` → `git merge --no-ff feat/nguon-man-hinh`
-   → chạy đủ pytest + selftest → push (GitHub Actions build, máy công ty tự cập nhật).
+1. Xem kết quả GitHub Actions của lần push `quet-camera` (v2.5); lỗi thì sửa trên nhánh mới rồi gộp lại.
 2. Thử thật: máy nhiều màn hình (chặn Live View vào màn làm nguồn), Stereo Mix / sound card, GPU NVIDIA (bộ đếm PDH).
 3. NDI (nếu anh duyệt) – cần NDI Runtime.
 
