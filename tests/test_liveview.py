@@ -295,3 +295,20 @@ def test_wall_stream_choice():
     pip = L.wall_preset("1 ô + PIP góc phải dưới")
     assert L.wall_stream(pip, 0) == "main" and L.wall_stream(pip, 1) == "sub"       # PIP nhỏ: luồng phụ
     assert L.wall_stream(L.wall_grid(2, 2), 0) == "main" and L.wall_stream(L.wall_grid(4, 4), 0) == "sub"
+
+
+def test_tile_title():
+    assert L.tile_title(0, {"kind": "source", "model": "USB2.0 PC CAMERA"}, "webcam:USB2.0 PC CAMERA") ==         "Nguồn 1: USB2.0 PC CAMERA"
+    # camera: IP như cũ (kèm luồng), không đổi thành "Nguồn N"
+    assert L.tile_title(4, {"ip": "192.168.1.64", "model": "DS-2CD"}, "192.168.1.64", "main") == "192.168.1.64  main"
+    assert L.tile_title(1, {"name": "Cổng chính"}, "10.0.0.5") == "10.0.0.5"
+    assert L.tile_title(2, None, "1.2.3.4") == "1.2.3.4"
+
+
+def test_fit_text():
+    m = len                                              # 1 ký tự = 1 pixel
+    assert L.fit_text("ngắn", 10, m) == "ngắn"
+    assert L.fit_text("Nguồn 8: THĂNG TIẾN 20 NĂM", 12, m) == "Nguồn 8: TH…"
+    assert len(L.fit_text("x" * 100, 20, m)) == 20
+    assert L.fit_text("abc", 0, m) == ""
+    assert L.fit_text("abc", None, m) == "abc"

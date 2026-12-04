@@ -1194,7 +1194,17 @@ class Runner:
         txt = " | ".join(p[0] for p in parts)
         expect(txt.startswith("CPU ") and "RAM " in txt and ":" in txt and "luồng" in txt, "thanh sức khoẻ: " + txt)
         expect(any("cảnh báo" in p[0] and p[1] == "crit" for p in parts), "thanh sức khoẻ phải báo luồng lỗi: " + txt)
+        expect("Mạng" in txt, "thanh sức khoẻ thiếu thông tin mạng: " + txt)
+        t.frame.update_idletasks()
+        hb = t.health_bar
+        expect(hb.winfo_y() + hb.winfo_height() >= t.frame.winfo_height() - 8 and hb.winfo_y() > t.pw.winfo_y(),
+               f"thanh sức khoẻ phải nằm dưới cùng (y={hb.winfo_y()}, khung cao {t.frame.winfo_height()})")
         expect(H.stream_line(st).count("·") >= 2, "dòng thông tin: " + H.stream_line(st))
+        expect(H.status_badge(st)[0].startswith("● Đang phát ·") and "fps" in H.status_badge(st)[0],
+               "nhãn tình trạng: " + H.status_badge(st)[0])
+        bad_st = POOL.get("rtmp://127.0.0.1:1/khong-co").stats()
+        expect(H.status_badge(bad_st)[1] == "crit" and "Mất kết nối" in H.status_badge(bad_st)[0],
+               "nhãn nguồn hỏng: " + H.status_badge(bad_st)[0])
         yield 1.0
         self.shot_window = self.root
 
@@ -1237,6 +1247,100 @@ class Runner:
         yield from self.wait_until(lambda: g.frames_ok() >= len(self.mocks), timeout=25, msg="Wall lớn không có hình")
         yield 0.4
         self.shot_window = self.root
+
+    def step_44_nguon_man_hinh_video_am_thanh(self):
+        """Nguồn Video (file, có tiếng) + Màn hình máy tính; màn hình làm nguồn phát (giả lập 2 màn hình) thì
+        cửa sổ Live View không vào được; nghe tiếng 1 nguồn (âm lượng 0 khi tự kiểm tra) có vạch mức âm."""
+        import numpy as np
+        import av
+        import qc_audio as AU
+        import qc_sources as SRC
+        AU.AUDIO.volume = 0.0
+        path = os.path.join(self.out, "video_co_tieng.mp4")
+        c = av.open(path, "w")
+        v = c.add_stream("libx264", rate=15)
+        v.width, v.height, v.pix_fmt = 640, 360, "yuv420p"
+        a = c.add_stream("aac", rate=48000)
+        a.layout = "stereo"
+        for i in range(150):
+            img = np.zeros((360, 640, 3), np.uint8)
+            img[:, :] = (90, 40 + i % 100, 20)
+            for pk in v.encode(av.VideoFrame.from_ndarray(img, format="bgr24")):
+                c.mux(pk)
+        tt = np.arange(48000 * 10) / 48000
+        snd = (0.4 * np.sin(2 * np.pi * 440 * tt) * 32767).astype(np.int16)
+        af = av.AudioFrame.from_ndarray(np.stack([snd, snd]).reshape(1, -1, order="F"), format="s16", layout="stereo")
+        af.sample_rate = 48000
+        for pk in a.encode(af):
+            c.mux(pk)
+        for st in (a, v):
+            for pk in st.encode(None):
+                c.mux(pk)
+        c.close()
+        old_env = os.environ.get("QC_FAKE_MONITORS")
+        os.environ["QC_FAKE_MONITORS"] = "0,0,1920,1080;1920,0,1920,1080"      # giả lập 2 màn hình
+        try:
+            w = self.app.add_source()
+            self.extra_windows.append(w)
+            w.v["kind"].set("file")
+            w.v["file"].set(path)
+            w.v["name"].set("Video giới thiệu")
+            w.ok()
+            w = self.app.add_source()
+            w.v["kind"].set("screen")
+            w.v["mon"].set(w.mon_labels[1])
+            w.v["block"].set(True)
+            w.v["name"].set("Màn hình 2 (trình chiếu)")
+            w.ok()
+            t = self.app.tabs["live"]
+            blocked = t.blocked()
+            import qc_liveview as L
+            m2 = L.ordered(L.monitors())[1]
+            expect(blocked == {m2["name"]}, f"màn hình bị chặn: {blocked}")
+            expect(t.detach_current(m2) is None and "nguồn phát" in t.v_saved.get(), "phải từ chối tách sang màn hình 2")
+            expect(t.spread_all() == [], "Trải ra tất cả màn hình không được dùng màn hình 2")
+            dw = t.detach_current(L.monitors()[0])
+            expect(dw is not None, "tách sang màn hình 1 phải được")
+            dw.top.geometry("+2200+100")                   # kéo cửa sổ vào màn hình 2
+            dw.top.update_idletasks()
+            expect(dw.guard() is True and L.monitor_of(dw.rect(), L.monitors()) != m2["name"],
+                   f"cửa sổ phải bật về màn hình 1: {dw.rect()}")
+            dw.close()
+            t.windows = [x for x in t.windows if x is not dw]
+        finally:
+            if old_env is None:
+                os.environ.pop("QC_FAKE_MONITORS", None)
+            else:
+                os.environ["QC_FAKE_MONITORS"] = old_env
+        self.app.store.remove("screen:" + m2["name"])
+        # hiển thị: video (có tiếng) + màn hình thật (không chặn) + camera
+        mons = L.monitors()
+        real = SRC.make_screen_source(L.primary(mons), "Màn hình chính", {}, block=False)
+        self.app.store.upsert(real)
+        self.select_tab(t.frame)
+        t.grid.leave_zoom()
+        t.grid.holds = {}
+        t.set_grid(4)
+        for i in range(64):
+            t.grid.cells[i] = None
+        fid = "file:" + path
+        t.grid.assign(0, fid)
+        t.grid.assign(1, real["ip"])
+        t.grid.assign(2, self.mocks[0].host)
+        yield from self.wait_until(lambda: t.grid.frames_ok() >= 3, timeout=25, msg="video / màn hình chưa lên hình")
+        expect(t.grid.toggle_audio(0) is True and AU.AUDIO.playing(fid), "bật nghe tiếng video")
+        yield from self.wait_until(lambda: (AU.AUDIO.level(fid) or 0) > 0.1, timeout=10, msg="chưa có mức âm thanh")
+        expect(t.grid.toggle_audio(1) is None, "màn hình không chọn âm thanh thì không có nút nghe")
+        yield 0.6
+        self.shot_window = self.root
+        self.av_file_id = fid
+
+    def step_45_tat_tieng(self):
+        import qc_audio as AU
+        t = self.app.tabs["live"]
+        expect(t.grid.toggle_audio(0) is False and not AU.AUDIO.playing(self.av_file_id), "tắt tiếng")
+        AU.AUDIO.volume = 1.0
+        yield 0.1
 
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:

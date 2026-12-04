@@ -183,11 +183,20 @@ Tác giả: Hailm – hai.le@tnnsi.vn
        ② OBS qua mediamtx: OBS đẩy SRT (cổng 8890) hoặc RTMP (cổng 1935) lên máy chạy mediamtx, app đọc lại bằng RTSP 8554
           (hoặc RTMP). Nhập IP máy mediamtx + đường dẫn (vd obs) -> hộp thoại hiện sẵn cấu hình dán vào OBS
           (Settings -> Stream -> Custom: Server / Stream Key), nút "📋 Chép cấu hình OBS".
-       ③ URL trực tiếp: rtsp:// rtmp:// http:// udp:// hoặc file video.
+       ③ URL trực tiếp: rtsp:// rtmp:// http:// udp://.
+       ④ Video (file .mp4 / .mkv / .avi / .mov…): phát lặp lại; tick "Có âm thanh của file".
+       ⑤ Màn hình máy tính: chọn màn hình làm nguồn phát (quay đúng màn hình đó). Âm thanh: "Không có", "Âm thanh
+          Windows – Stereo Mix" (tiếng đang phát trên máy – bật Stereo Mix ở Sound -> Recording nếu chưa thấy) hoặc
+          "Sound card – Line-in / Mic". Tick "Không cho cửa sổ Live View vào màn hình này" (mặc định): cửa sổ tách,
+          F11, "Sang màn hình…", "Trải ra tất cả màn hình" bỏ qua màn hình đó; kéo cửa sổ Live View vào thì tự bật về.
+       NGHE TIẾNG: chuột phải ô nguồn có âm thanh -> "🔊 Nghe âm thanh nguồn này" (mỗi lúc chỉ 1 nguồn có tiếng),
+       mép phải ô hiện vạch mức âm "TIẾNG"; "🔇 Tắt âm thanh" để tắt.
        "🔍 Thử kết nối" báo có hình chưa (độ phân giải). Nguồn video vào danh sách camera dùng chung (biểu tượng 🎥),
        kéo vào ô Live view / Video Wall như camera. Nguồn video không có ONVIF: không hiện ở tab Hình ảnh & Focus,
        Phân tích, Cài đặt video. Xoá: chuột phải nguồn ở danh sách Live view -> Xoá khỏi danh sách.
        (mediamtx là phần mềm riêng, tải tại github.com/bluenviron/mediamtx – chạy trên máy nhận luồng.)
+   - Mỗi ô: góc trái trên "Nguồn N: Tên của nguồn"; góc phải dưới luôn có tình trạng kết nối + tốc độ luồng phát
+     (● xanh = đang phát · kbps/Mbps · fps; ● vàng = đang kết nối / không có hình mới; ● đỏ = mất kết nối, số lần thử lại).
    - "ℹ Thông tin camera" (bật/tắt): mỗi ô hiện chuẩn nén · độ phân giải · fps · tốc độ truyền (kbps / Mbps);
      có lỗi thì viền đỏ + dòng cảnh báo: mất kết nối (lý do), không có hình mới, đã kết nối lại N lần, FPS thấp,
      tốc độ truyền rất thấp.

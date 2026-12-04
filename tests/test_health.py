@@ -71,3 +71,42 @@ def test_stream_reader_bad_url_counts_errors():
         assert H.stream_warnings(st)[0].startswith("Mất kết nối")
     finally:
         r.stop()
+
+
+def test_status_badge():
+    ok = {"status": "OK", "kbps": 2350, "fps": 15, "age": 0.2, "reconnects": 0}
+    assert H.status_badge(ok) == ("● Đang phát · 2,35 Mbps · 15 fps", "ok")
+    assert H.status_badge(ok, small=True) == ("● 2,35 Mbps", "ok")
+    assert H.status_badge(dict(ok, status="Mất kết nối", age=None, reconnects=3)) == ("● Mất kết nối (lần 3)", "crit")
+    assert H.status_badge(dict(ok, status="Đang kết nối", age=None)) == ("● Đang kết nối…", "warn")
+    assert H.status_badge(dict(ok, age=7))[1] == "warn"
+    assert H.status_badge(dict(ok, fps=3))[1] == "warn"
+    assert H.status_badge(dict(ok, kbps=None)) == ("● Đang phát · 15 fps", "ok")
+    assert H.status_badge(None) == ("", "?")
+
+
+def test_gpu_and_network_helpers():
+    eng = {"pid_1_luid_0x1_phys_0_eng_0_engtype_3D": 30.0, "pid_2_luid_0x1_phys_0_eng_0_engtype_3D": 15.0,
+           "pid_1_luid_0x1_phys_0_eng_3_engtype_VideoDecode": 20.0}
+    assert H.gpu_util(eng) == 45.0 and H.gpu_util({}) is None
+    n = H.net_summary({"Ethernet": 125000.0, "isatap.x": 9e9}, {"Ethernet": 12500.0}, {"Ethernet": 1e9, "isatap.x": 1e5})
+    assert n["up"] == 1 and n["rx"] == 1000 and n["tx"] == 100 and n["bw"] == 1e6 and n["pct"] == pytest.approx(0.1)
+    assert H.net_summary({}, {}, {})["up"] == 0
+    parts = H.summary_parts({"cpu": 10, "gpu": {"name": "RX 570", "pct": 85, "mem": 2 * 1024 ** 3},
+                             "net": n})
+    txt = dict(parts)
+    assert txt["GPU 85%"] == "warn"
+    assert txt["Mạng ↓1,00 Mbps ↑100 kbps"] == "ok"
+    assert ("Mạng: mất kết nối", "crit") in H.summary_parts({"net": H.net_summary({}, {}, {})})
+    assert H.short_gpu("AMD Radeon RX 570 Series") == "Radeon RX 570"
+
+
+def test_monitor_reads_gpu_and_network():
+    m = H.Monitor()
+    time.sleep(0.5)
+    s = m.sample()
+    if not m.pdh.ok:
+        pytest.skip("Máy không có bộ đếm PDH")
+    assert s["net"] is not None and s["net"]["up"] >= 1
+    if s["gpu"]:
+        assert s["gpu"]["pct"] is None or 0 <= s["gpu"]["pct"] <= 100

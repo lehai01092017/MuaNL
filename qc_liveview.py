@@ -256,6 +256,36 @@ def wall_new_tile(tiles):
             "z": max([t.get("z", 0) for t in tiles] or [-1]) + 1}
 
 
+def tile_title(idx, info, ip, stream=""):
+    """Nhãn góc trái trên của ô. Nguồn (OBS / webcam / video / màn hình): 'Nguồn N: <tên>';
+    camera: IP như cũ (kèm luồng main/sub nếu có)."""
+    info = info or {}
+    if info.get("kind") == "source":
+        return f"Nguồn {idx + 1}: {info.get('model') or ip}"
+    return ip + (f"  {stream}" if stream else "")
+
+
+def fit_text(s, maxw, measure):
+    """Cắt chữ cho vừa maxw pixel (thêm '…'); measure(chuỗi) -> độ rộng pixel."""
+    if maxw is None or measure(s) <= maxw:
+        return s
+    if maxw <= measure("…"):
+        return ""
+    lo, hi = 0, len(s)
+    while lo < hi:                           # chuỗi dài nhất s[:k] + '…' còn vừa
+        mid = (lo + hi + 1) // 2
+        if measure(s[:mid].rstrip() + "…") <= maxw:
+            lo = mid
+        else:
+            hi = mid - 1
+    return s[:lo].rstrip() + "…"
+
+
+def level_db(level):
+    import math
+    return 20 * math.log10(level) if level > 1e-5 else -100.0
+
+
 def hide_covered_texts(texts, owners):
     """texts: [(x, y, …)]; owners: [(chỉ số chữ đầu tiên của ô, (x, y, w, h))] theo thứ tự vẽ (dưới -> trên).
     Bỏ chữ của ô nằm dưới nếu điểm đặt chữ bị một ô vẽ sau che."""
@@ -532,17 +562,28 @@ def primary(mons):
     return next((m for m in mons if m["primary"]), mons[0]) if mons else None
 
 
-def choose_monitor(mons, used):
+def choose_monitor(mons, used, blocked=()):
     """Màn hình cho cửa sổ tách mới: ưu tiên màn hình phụ chưa có cửa sổ Live view, rồi màn hình chưa dùng,
-    rồi màn hình phụ, cuối cùng màn hình chính."""
-    if not mons:
+    rồi màn hình phụ, cuối cùng màn hình chính. Màn hình đang làm nguồn phát (`blocked`) không bao giờ chọn."""
+    om = [m for m in ordered(mons) if m["name"] not in set(blocked or ())]
+    if not om:
         return None
-    om = ordered(mons)
     free = [m for m in om if m["name"] not in used]
     for group in ([m for m in free if not m["primary"]], free, [m for m in om if not m["primary"]], om):
         if group:
             return group[0]
     return om[0]
+
+
+def guard_rect(rect, mons, blocked, last_ok=None):
+    """Cửa sổ Live View nằm trên màn hình đang làm nguồn phát -> vị trí mới (vị trí hợp lệ trước đó, hoặc giữa
+    màn hình được phép đầu tiên); hợp lệ -> None. Không còn màn hình nào được phép -> None (không làm gì)."""
+    if not blocked or not mons or monitor_of(rect, mons) not in blocked:
+        return None
+    if last_ok and monitor_of(last_ok, mons) not in blocked:
+        return list(last_ok)
+    ok = [m for m in ordered(mons) if m["name"] not in blocked]
+    return center_rect(ok[0], rect[2], rect[3]) if ok else None
 
 
 def center_rect(mon, w, h):
@@ -1438,6 +1479,12 @@ def make_live_grid(tk):
                         fm.add_command(label=F.MODE_LABEL[mode], command=lambda md=mode: self._set_fe(idx, md))
                     m.add_cascade(label="Mắt cá", menu=fm)
                 m.add_separator()
+                import qc_audio as AU
+                sinfo = self.app.store.get(cell["ip"]) or {}
+                if sinfo.get("kind") == "source" and AU.audio_input(sinfo.get("audio"), sinfo.get("main_uri", "")):
+                    on = AU.AUDIO.playing(cell["ip"])
+                    m.add_command(label="🔇 Tắt âm thanh" if on else "🔊 Nghe âm thanh nguồn này",
+                                  command=lambda: self.toggle_audio(idx))
                 if hasattr(self.app, "open_ptz"):
                     m.add_command(label="🎮 Điều khiển PTZ…", command=lambda ip=cell["ip"]: self.app.open_ptz(ip))
                 m.add_command(label="Bỏ zoom (về ×1, trả ống kính)", command=lambda: self.reset_zoom(idx))
@@ -1575,16 +1622,15 @@ def make_live_grid(tk):
                         canvas[y:y + ch, x:x + cw] = img
                         self.last_frames[idx] = time.time()
                         if not self.single:
-                            src = info.get("kind") == "source"          # nguồn OBS / webcam: hiện tên, không hiện mã
-                            name = (info.get("model") or cell["ip"]) if src else cell["ip"]
-                            texts.append((x + 6, y + 4, name + ("" if small or src
-                                                                else f"  {self.stream_of(idx)}"),
-                                          (255, 255, 255), 10 if small else 12, "la"))
+                            texts.append((x + 6, y + 4, tile_title(idx, info, cell["ip"],
+                                                                   "" if small else self.stream_of(idx)),
+                                          (255, 255, 255), 10 if small else 12, "la", cw - 14))
                     else:
                         canvas[y:y + ch, x:x + cw] = (30, 18, 18)
                         shown = info.get("model") if info.get("kind") == "source" else cell["ip"]
                         texts.append((x + cw // 2, y + ch // 2, f"Mất kết nối – {shown}" if url else
-                                      f"Không có luồng video – {cell['ip']}", (240, 120, 120), 10 if small else 13, "mm"))
+                                      f"Không có luồng video – {cell['ip']}", (240, 120, 120), 10 if small else 13, "mm",
+                                      cw - 14))
                     ctl = self.app.optical.get(cell["ip"])
                     lab = zoom_label(self.digital(idx), ctl.pos if ctl else None, ctl.maxed if ctl else False,
                                      ctl.busy if ctl else False, bool(ctl and ctl.moved))
@@ -1592,6 +1638,9 @@ def make_live_grid(tk):
                         texts.append((x + cw - 6, y + 4, lab, (255, 230, 120), 10 if small else 13, "ra"))
                     if getattr(self.app, "live_show_info", False) and r is not None:
                         self._info_overlay(texts, canvas, r, x, y, cw, ch, small)
+                    self._audio_meter(canvas, texts, cell["ip"], x, y, cw, ch, small)
+                    if r is not None and not self.single:
+                        self._status_badge(texts, r, x, y, cw, ch, small)
                 if not self.single and self.zoom is None:
                     cv2.rectangle(canvas, (x, y), (x + cw - 1, y + ch - 1),
                                   (150, 150, 150) if self.wall is not None else (70, 70, 70), 1)
@@ -1601,8 +1650,9 @@ def make_live_grid(tk):
                         cv2.rectangle(canvas, (x, y), (x + cw - 1, y + ch - 1), col, 2 if sel else 1)
                         for hx, hy in ((x, y), (x + cw - 1, y), (x, y + ch - 1), (x + cw - 1, y + ch - 1)):
                             cv2.rectangle(canvas, (hx - 4, hy - 4), (hx + 4, hy + 4), col, -1)
-                        texts.append((x + cw // 2, y + ch - 14, f"Ô {idx + 1}", (0, 200, 255) if sel else (200, 200, 200),
-                                      11, "mm"))
+                        if not cell:                    # ô trống khi sửa Wall: vẫn hiện số nguồn ở góc trái trên
+                            texts.append((x + 6, y + 4, f"Nguồn {idx + 1}: (trống)",
+                                          (0, 200, 255) if sel else (200, 200, 200), 11, "la", cw - 14))
             if self.wall is not None and self.wall_edit and self._drag and self._drag[0] == "wall" and self.zoom is None:
                 i = self._drag[1]
                 gx, gy = wall_guides(self.wall[i], [t for k, t in enumerate(self.wall) if k != i])
@@ -1621,8 +1671,13 @@ def make_live_grid(tk):
             img = Image.fromarray(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
             if texts:
                 d = ImageDraw.Draw(img)
-                for tx, ty, s, col, size, anchor in texts:
+                for t in texts:
+                    tx, ty, s, col, size, anchor = t[:6]
                     f = get_font(size)
+                    if len(t) > 6:                       # độ rộng tối đa: tên dài thì cắt '…' cho vừa ô
+                        s = fit_text(s, t[6], f.getlength)
+                        if not s:
+                            continue
                     if anchor in ("la", "ra", "ld", "rd"):
                         if s.startswith("🔍 "):
                             self._draw_zoom_label(d, img, tx, ty, s, col, size)
@@ -1635,6 +1690,43 @@ def make_live_grid(tk):
             else:
                 self.photo = ImageTk.PhotoImage(img)
                 self.label.configure(image=self.photo)
+
+        def _status_badge(self, texts, r, x, y, cw, ch, small):
+            """Góc phải dưới: tốc độ luồng phát + tình trạng kết nối (xanh / vàng / đỏ) – luôn hiện."""
+            import qc_health as H
+            txt, lv = H.status_badge(r.stats(), small)
+            if txt:
+                col = {"ok": (120, 235, 120), "warn": (255, 210, 90), "crit": (255, 110, 90)}.get(lv, (220, 220, 220))
+                texts.append((x + cw - 6, y + ch - 6, txt, col, 9 if small else 11, "rd", cw - 14))
+
+        def _audio_meter(self, canvas, texts, ip, x, y, cw, ch, small):
+            """Ô đang phát tiếng: vạch mức âm dọc ở mép phải (xanh / vàng / đỏ) + chữ 'TIẾNG'."""
+            import qc_audio as AU
+            lv = AU.AUDIO.level(ip)
+            if lv is None:
+                return
+            bw = 8 if small else 12
+            x1, y0, y1 = x + cw - bw - 4, y + 40, y + ch - 30        # chừa góc trên (zoom) và góc dưới (tình trạng)
+            if y1 - y0 < 20:
+                return
+            cv2.rectangle(canvas, (x1, y0), (x1 + bw, y1), (40, 40, 40), -1)
+            frac = max(0.0, min(1.0, (level_db(lv) + 60) / 60))            # -60 dB .. 0 dB
+            top = int(y1 - frac * (y1 - y0))
+            col = (60, 200, 60) if frac < 0.7 else (40, 200, 230) if frac < 0.9 else (50, 50, 230)
+            if frac > 0:
+                cv2.rectangle(canvas, (x1, top), (x1 + bw, y1), col, -1)
+            texts.append((x1 + bw, y0 - 16, "TIẾNG", (120, 230, 120), 9 if small else 10, "ra"))
+
+        def toggle_audio(self, idx):
+            import qc_audio as AU
+            cell = self.cells[idx] if idx is not None else None
+            if not cell:
+                return None
+            info = self.app.store.get(cell["ip"]) or {}
+            inp = AU.audio_input(info.get("audio"), info.get("main_uri", ""))
+            if not inp:
+                return None
+            return AU.AUDIO.toggle(cell["ip"], inp[0], inp[1])
 
         def _info_overlay(self, texts, canvas, r, x, y, cw, ch, small):
             """Lớp 'Thông tin camera': dòng chuẩn nén · độ phân giải · fps · tốc độ truyền + cảnh báo (đỏ), viền đỏ."""
