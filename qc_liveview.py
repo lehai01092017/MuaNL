@@ -539,9 +539,13 @@ class OpticalController:
                 break
             try:
                 self.oz.step(d)
-            except Exception as e:      # noqa: BLE001
-                self.warn = f"Zoom quang lỗi: {e}"
-                break
+            except Exception:           # mạng chập chờn / camera trả lời chậm: thử lại 1 lần
+                time.sleep(0.5)
+                try:
+                    self.oz.step(d)
+                except Exception as e:      # noqa: BLE001
+                    self.warn = f"Zoom quang lỗi: {e}"
+                    break
             self.log.append(("step", d))
             self.moved = True
             if d < 0:

@@ -284,7 +284,7 @@ def test_optical_then_digital_then_restore(ui):
     wheel(root, g, x, y, 3)
     ctl = ctl_of(app, z)
     assert ctl is not None
-    assert pump(root, cond=lambda: ctl.maxed and "zoom" in g.cells[1], timeout=15), "không chuyển sang zoom số"
+    assert pump(root, cond=lambda: ctl.maxed and "zoom" in g.cells[1], timeout=40), ("không chuyển sang zoom số", ctl.log, ctl.warn)
     rel = [b for b in z.bodies("RelativeMove")]
     assert len(rel) == 2 and 'x="0.05"' in rel[0]                    # 0.9 -> 0.95 -> 1.0
     assert abs(g.cells[1]["zoom"]["z"] - 1.25) < 1e-6                # nấc thứ 3 thành zoom số
