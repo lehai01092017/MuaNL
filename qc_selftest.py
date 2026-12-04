@@ -1208,6 +1208,36 @@ class Runner:
         expect(not self.app.live_show_info and not t.health_bar.winfo_ismapped(), "tắt thông tin / sức khoẻ")
         self.app.store.remove("url:rtmp://127.0.0.1:1/khong-co")
 
+    def step_43_video_wall_mau_lon(self):
+        """Video Wall: mẫu lớn (1 lớn giữa + 32), lưới tuỳ chọn 8×6, ô thả xuống có mọi bố cục lưới."""
+        import qc_liveview as L
+        t = self.app.tabs["live"]
+        self.select_tab(t.frame)
+        t.grid.leave_zoom()
+        t.grid.holds = {}
+        t.enter_wall()
+        vals = t.cb_wall_preset.cget("values")
+        expect(len(vals) >= 25 and "Lưới 64 ô (8×8)" in vals and "1 lớn giữa + 32 (6×6)" in vals,
+               f"mẫu Video Wall: {len(vals)}")
+        t.wall_custom(8, 6)
+        yield 0.2
+        expect(len(t.grid.wall) == 48 and "8×6 = 48 ô" in t.v_saved.get(), "lưới tuỳ chọn 8×6: " + t.v_saved.get())
+        t.v_wall_preset.set("1 lớn giữa + 32 (6×6)")
+        t.cb_wall_preset.event_generate("<<ComboboxSelected>>")
+        yield 0.2
+        g = t.grid
+        expect(len(g.wall) == 33, f"mẫu 1 lớn giữa + 32: {len(g.wall)} ô")
+        for i in range(64):
+            g.cells[i] = None
+        for i, m in enumerate(self.mocks):
+            g.assign(i, m.host)
+        t.v_wall_edit.set(False)
+        t._wall_opts()
+        expect(g.stream_of(0) == "main" and g.stream_of(1) == "sub", "ô lớn luồng chính, ô nhỏ luồng phụ")
+        yield from self.wait_until(lambda: g.frames_ok() >= len(self.mocks), timeout=25, msg="Wall lớn không có hình")
+        yield 0.4
+        self.shot_window = self.root
+
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:
             try:

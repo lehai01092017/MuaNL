@@ -1,5 +1,10 @@
 # CHANGELOG – QuetCamera
 
+## Chưa phát hành (nhánh feat/video-wall-bo-cuc)
+- **Video Wall nhiều bố cục hơn**: 29 mẫu – mẫu lớn (1 lớn + 16, 1 lớn giữa + 32, 1 lớn giữa + 20, 2 lớn + 16, 4 lớn + 20,
+  3 lớn + 18), thêm PIP 3–4 ô, mọi bố cục lưới (tới 8×8 = 64 ô); lưới tuỳ chọn cột × hàng (tối đa 8×8).
+  Ô lớn trong Wall tự dùng luồng chính, ô nhỏ luồng phụ. Sửa: thanh sức khoẻ hiện đúng tên camera có cảnh báo.
+
 ## v2.3 – 05/12/2026 (bản build 1.x trên GitHub)
 - **Nạp IP từ Excel**: nút "Nạp IP từ Excel…" dưới ô Dải IP (tab Quét + tab Ping). Đọc .xlsx/.xlsm không cần thư viện
   ngoài, .csv/.txt; cột "IP" + cột "Dải"/"Nhóm"/"Khu vực" thành tên dải; IP liên tiếp gộp thành dải; file app xuất

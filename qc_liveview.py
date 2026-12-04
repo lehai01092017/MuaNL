@@ -77,10 +77,53 @@ WALL_PRESETS = {
                       {"x": 1 / 3, "y": 2 / 3, "w": 1 / 3, "h": 1 / 3}, {"x": 2 / 3, "y": 2 / 3, "w": 1 / 3, "h": 1 / 3}],
     "1 lớn giữa + 4 góc": [{"x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5}] + [
         {"x": x, "y": y, "w": 0.25, "h": 0.25} for x, y in ((0, 0), (0.75, 0), (0, 0.75), (0.75, 0.75))],
-    "Lưới 2×2": _grid_tiles(2, 2),
-    "Lưới 3×3": _grid_tiles(3, 3),
+    "1 ô + 4 PIP (4 góc)": [{"x": 0, "y": 0, "w": 1, "h": 1}] + [
+        {"x": x, "y": y, "w": 0.24, "h": 0.24} for x, y in ((0.02, 0.02), (0.74, 0.02), (0.02, 0.74), (0.74, 0.74))],
+    "1 ô + 3 PIP cột phải": [{"x": 0, "y": 0, "w": 1, "h": 1}] + [
+        {"x": 0.74, "y": 0.02 + k * 0.33, "w": 0.24, "h": 0.30} for k in range(3)],
     "3 cột": _grid_tiles(3, 1),
 }
+
+
+def _spec_tiles(cols, rows, bigs=()):
+    """Ô Wall từ lưới cols×rows: ô lớn (c0, r0, c1, r1) trước, phần còn lại ô 1×1 theo hàng."""
+    used = {(c, r) for c0, r0, c1, r1 in bigs for c in range(c0, c1) for r in range(r0, r1)}
+    out = [{"x": c0 / cols, "y": r0 / rows, "w": (c1 - c0) / cols, "h": (r1 - r0) / rows} for c0, r0, c1, r1 in bigs]
+    return out + [{"x": c / cols, "y": r / rows, "w": 1 / cols, "h": 1 / rows}
+                  for r in range(rows) for c in range(cols) if (c, r) not in used]
+
+
+# Mẫu Wall lớn (màn hình ghép nhiều camera) + mọi bố cục lưới của tab Live view
+WALL_PRESETS.update({
+    "1 lớn + 16 nhỏ (5×5)": _spec_tiles(5, 5, [(0, 0, 3, 3)]),
+    "1 lớn giữa + 32 (6×6)": _spec_tiles(6, 6, [(2, 2, 4, 4)]),
+    "1 lớn giữa + 20 (6×6, lớn 4×4)": _spec_tiles(6, 6, [(1, 1, 5, 5)]),
+    "2 lớn + 16 nhỏ (6×4)": _spec_tiles(6, 4, [(0, 0, 3, 2), (3, 0, 6, 2)]),
+    "4 lớn + 20 nhỏ (6×6)": _spec_tiles(6, 6, [(0, 0, 2, 2), (2, 0, 4, 2), (0, 2, 2, 4), (2, 2, 4, 4)]),
+    "3 lớn hàng trên + 18 nhỏ (6×5)": _spec_tiles(6, 5, [(0, 0, 2, 2), (2, 0, 4, 2), (4, 0, 6, 2)]),
+})
+for _n in sorted(GRID_SPECS):
+    if _n > 1:
+        _c, _r, _b = GRID_SPECS[_n]
+        WALL_PRESETS["Lưới " + GRID_LABEL[_n]] = _spec_tiles(_c, _r, _b)
+WALL_CUSTOM_MAX = 8                           # lưới tuỳ chọn tối đa 8 cột × 8 hàng = 64 ô
+
+
+def wall_stream(tiles, idx):
+    """Luồng tự động cho ô Wall: ô ≥ 20% khung hoặc to gấp đôi ô nhỏ nhất (≥ 4%) -> luồng chính;
+    Wall các ô bằng nhau -> như lưới thường (≤ 8 ô luồng chính, nhiều hơn luồng phụ)."""
+    areas = [t["w"] * t["h"] for t in tiles]
+    a = areas[idx]
+    if max(areas) - min(areas) < 1e-6:
+        return auto_stream(len(tiles))
+    return "main" if a >= 0.2 or (a >= 2 * min(areas) - 1e-9 and a >= 0.04) else "sub"
+
+
+def wall_grid(cols, rows):
+    """Lưới Video Wall tuỳ chọn cols × rows (1–8 mỗi chiều)."""
+    cols = max(1, min(WALL_CUSTOM_MAX, int(cols)))
+    rows = max(1, min(WALL_CUSTOM_MAX, int(rows)))
+    return clean_wall([dict(t, z=i) for i, t in enumerate(_spec_tiles(cols, rows))])
 
 
 def clean_wall(tiles):
@@ -965,6 +1008,7 @@ def make_live_grid(tk):
             self.leave_zoom()
             self.wall = clean_wall(tiles) or [{"x": 0, "y": 0, "w": 1, "h": 1, "z": 0}]
             self.wall_sel = None
+            self._drag = None
             self._changed()
 
         def wall_add(self):
@@ -1088,8 +1132,7 @@ def make_live_grid(tk):
             if self.zoom is not None or self.single:
                 return "main"
             if self.wall is not None and idx < len(self.wall):        # ô Wall to dùng luồng chính, PIP nhỏ dùng luồng phụ
-                t = self.wall[idx]
-                return "main" if t["w"] * t["h"] >= 0.2 else "sub"
+                return wall_stream(self.wall, idx)
             if idx < len(GRID_SPECS.get(self.grid, (0, 0, []))[2]) and self.grid <= 16:
                 return "main"                                         # ô lớn của bố cục 6/8/10/13: luồng chính
             return auto_stream(self.grid)
@@ -1560,7 +1603,7 @@ def make_live_grid(tk):
                             cv2.rectangle(canvas, (hx - 4, hy - 4), (hx + 4, hy + 4), col, -1)
                         texts.append((x + cw // 2, y + ch - 14, f"Ô {idx + 1}", (0, 200, 255) if sel else (200, 200, 200),
                                       11, "mm"))
-            if self.wall is not None and self._drag and self._drag[0] == "wall" and self.zoom is None:
+            if self.wall is not None and self.wall_edit and self._drag and self._drag[0] == "wall" and self.zoom is None:
                 i = self._drag[1]
                 gx, gy = wall_guides(self.wall[i], [t for k, t in enumerate(self.wall) if k != i])
                 for gxv in gx:

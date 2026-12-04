@@ -1389,12 +1389,23 @@ class LiveTab:
 
         # thanh Video Wall (chỉ hiện khi đang ở chế độ Wall)
         self.wall_bar = ttk.Frame(self.frame)
-        wb = self.wall_bar
+        wb = ttk.Frame(self.wall_bar)                     # hàng 1: mẫu + lưới tuỳ chọn
+        wb.pack(fill="x")
         ttk.Label(wb, text="🧱 Video Wall – mẫu:").pack(side="left")
         self.v_wall_preset = tk.StringVar(value="")
-        cbp = ttk.Combobox(wb, textvariable=self.v_wall_preset, values=list(L.WALL_PRESETS), state="readonly", width=26)
+        cbp = ttk.Combobox(wb, textvariable=self.v_wall_preset, values=list(L.WALL_PRESETS), state="readonly", width=30,
+                           height=30)
         cbp.pack(side="left", padx=4)
         cbp.bind("<<ComboboxSelected>>", lambda e: self.wall_preset(self.v_wall_preset.get()))
+        self.cb_wall_preset = cbp
+        ttk.Label(wb, text="hoặc lưới").pack(side="left", padx=(4, 2))
+        self.v_wall_cols, self.v_wall_rows = tk.StringVar(value="6"), tk.StringVar(value="6")
+        ttk.Spinbox(wb, from_=1, to=L.WALL_CUSTOM_MAX, textvariable=self.v_wall_cols, width=3).pack(side="left")
+        ttk.Label(wb, text="×").pack(side="left")
+        ttk.Spinbox(wb, from_=1, to=L.WALL_CUSTOM_MAX, textvariable=self.v_wall_rows, width=3).pack(side="left")
+        ttk.Button(wb, text="Tạo", width=5, command=self.wall_custom).pack(side="left", padx=(2, 4))
+        wb = ttk.Frame(self.wall_bar)                     # hàng 2: sửa bố cục + thao tác ô
+        wb.pack(fill="x", pady=(2, 0))
         self.v_wall_edit = tk.BooleanVar(value=True)
         ttk.Checkbutton(wb, text="✏ Sửa bố cục (kéo giữa ô = di chuyển, kéo cạnh / góc = đổi cỡ)",
                         variable=self.v_wall_edit, command=self._wall_opts).pack(side="left", padx=(8, 0))
@@ -1623,6 +1634,16 @@ class LiveTab:
     def wall_preset(self, name):
         self.grid.set_wall(self.L.wall_preset(name))
 
+    def wall_custom(self, cols=None, rows=None):
+        """Lưới Video Wall tuỳ chọn cột × hàng (giữ camera đang có theo thứ tự ô)."""
+        try:
+            c = int(cols if cols is not None else self.v_wall_cols.get())
+            r = int(rows if rows is not None else self.v_wall_rows.get())
+        except ValueError:
+            return self.flash("Số cột / hàng phải là số 1–8.")
+        self.grid.set_wall(self.L.wall_grid(c, r))
+        self.flash(f"Video Wall lưới {min(max(c, 1), 8)}×{min(max(r, 1), 8)} = {len(self.grid.wall)} ô.")
+
     def wall_add(self):
         if self.grid.wall is None:
             self.enter_wall()
@@ -1665,10 +1686,11 @@ class LiveTab:
         import qc_health as H
         from qc_video import POOL
         n, kb, bad = 0, 0.0, []
-        for url, name in list(POOL.active().items()):
+        for url in list(POOL.active()):                  # active(): {url: số ô đang dùng}
             r = POOL.get(url)
             if r is None:
                 continue
+            name = getattr(r, "label", "") or ""
             st = r.stats()
             n += 1
             kb += st.get("kbps") or 0

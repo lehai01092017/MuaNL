@@ -204,8 +204,10 @@ Tác giả: Hailm – hai.le@tnnsi.vn
    - CẬP NHẬT BỐ CỤC: đang mở một bố cục đã lưu thì nút "Lưu" thành "💾 Cập nhật" – bấm là ghi đè bố cục đó bằng màn hình
      hiện tại (có thông báo "Đã cập nhật bố cục …"). "Lưu thành…" trùng tên bố cục khác sẽ hỏi trước khi ghi đè.
    - 🧱 VIDEO WALL (chọn ở ô "Lưới"): các ô đặt TỰ DO, chồng lên nhau được (PIP – hình trong hình).
-       + Bấm "Video Wall": các ô giữ đúng vị trí + camera của lưới đang xem. Ô "mẫu": 1 ô + PIP góc, 1 ô + 2 PIP,
-         2 ô cạnh nhau + PIP giữa, 1 lớn + 5 nhỏ, 1 lớn giữa + 4 góc, lưới 2×2 / 3×3, 3 cột.
+       + Bấm "Video Wall": các ô giữ đúng vị trí + camera của lưới đang xem. Ô "mẫu" (29 mẫu): PIP (1 ô + 1/2/3/4 PIP,
+         2 ô + PIP giữa), mẫu lớn (1 lớn + 16 (5×5), 1 lớn giữa + 32 (6×6), 1 lớn giữa + 20, 2 lớn + 16, 4 lớn + 20,
+         3 lớn hàng trên + 18) và mọi bố cục lưới (2 … 64 ô: 4×4, 5×5, 6×6, 8×4, 8×8, 1 lớn giữa + 12…).
+       + "hoặc lưới C × H  [Tạo]": lưới tuỳ chọn tới 8 cột × 8 hàng (64 ô), vd 8×6 cho màn hình ghép rộng.
        + Tick "✏ Sửa bố cục": KÉO GIỮA Ô = di chuyển, KÉO CẠNH / GÓC = đổi kích thước (con trỏ đổi hình theo vùng).
          "Dính cạnh": cạnh ô tự hít vào cạnh ô khác / mép khung khi đến gần (hiện đường dóng màu xanh);
          "Bắt dính lưới": canh theo lưới 48 phần. Bỏ tick "Sửa bố cục" để quay lại zoom / kéo hình như thường.

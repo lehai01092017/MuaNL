@@ -217,7 +217,7 @@ def test_wall_clean_and_layout_roundtrip():
     t = L.clean_wall([{"x": -1, "y": 2, "w": 5, "h": 0.01}, "rác", {"x": 0.5, "y": 0.5, "w": 0.2, "h": 0.2, "z": 7}])
     assert t[0] == {"x": 0.0, "y": 1.0 - L.WALL_MIN, "w": 1.0, "h": L.WALL_MIN, "z": 0} and len(t) == 2
     lay = L.normalize_layout({"windows": [{"embedded": True, "grid": 4, "cells": [{"ip": "1.1.1.1"}],
-                                            "wall": L.wall_preset("Lưới 2×2")}]})
+                                            "wall": L.wall_preset("Lưới 4 ô (2×2)")}]})
     assert len(lay["windows"][0]["wall"]) == 4
     assert len(L.copy_grid(lay["windows"][0])["wall"]) == 4
     g = L.grid_to_wall(8)
@@ -269,3 +269,29 @@ def test_common_layouts_big_cells():
     c3 = L.grid_cells(3, 300, 200)
     assert c3[0] == (0, 0, 200, 200) and c3[1] == (200, 0, 100, 100)
     assert set(L.GRID_LABEL) == set(L.GRIDS)
+
+
+def test_wall_large_presets_and_custom_grid():
+    names = list(L.WALL_PRESETS)
+    for n in L.GRIDS[1:]:
+        assert "Lưới " + L.GRID_LABEL[n] in names
+    for name in names:                                         # mọi mẫu: ô nằm trong khung, không chồng (trừ mẫu PIP)
+        t = L.wall_preset(name)
+        assert 1 <= len(t) <= L.WALL_MAX, name
+        if "PIP" not in name and "giữa + 4 góc" not in name:
+            area = sum(x["w"] * x["h"] for x in t)
+            assert abs(area - 1.0) < 1e-6, (name, area)
+    assert len(L.wall_preset("Lưới 64 ô (8×8)")) == 64
+    assert len(L.wall_preset("1 lớn giữa + 32 (6×6)")) == 33
+    assert len(L.wall_preset("4 lớn + 20 nhỏ (6×6)")) == 24
+    g = L.wall_grid(7, 5)
+    assert len(g) == 35 and abs(g[0]["w"] - 1 / 7) < 1e-9 and abs(g[0]["h"] - 0.2) < 1e-9
+    assert len(L.wall_grid(20, 20)) == 64 and len(L.wall_grid(0, 3)) == 3        # giới hạn 1–8
+
+
+def test_wall_stream_choice():
+    big = L.wall_preset("1 lớn giữa + 32 (6×6)")
+    assert L.wall_stream(big, 0) == "main" and L.wall_stream(big, 1) == "sub"
+    pip = L.wall_preset("1 ô + PIP góc phải dưới")
+    assert L.wall_stream(pip, 0) == "main" and L.wall_stream(pip, 1) == "sub"       # PIP nhỏ: luồng phụ
+    assert L.wall_stream(L.wall_grid(2, 2), 0) == "main" and L.wall_stream(L.wall_grid(4, 4), 0) == "sub"
