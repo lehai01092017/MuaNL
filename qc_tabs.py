@@ -1192,6 +1192,8 @@ class DetachedWindow:
 
     # --- dữ liệu ---
     def _changed(self):
+        if getattr(self, "_closed", False):
+            return
         self.v_grid.set(self.grid.grid)
         self.live.mark_dirty()
 
@@ -1215,6 +1217,9 @@ class DetachedWindow:
             self.top.destroy()
         except Exception:
             pass
+        # Bỏ biến Tk ngay trên luồng chính: nếu để bộ gom rác dọn sau, nó có thể chạy trên luồng zoom quang
+        # và Tk báo "main thread is not in main loop".
+        self.v_grid = self.v_mon = None
         self.live.update_titles()
 
 

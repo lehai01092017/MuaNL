@@ -8,6 +8,9 @@ import pytest
 
 tk = pytest.importorskip("tkinter")
 
+# Lỗi dọn biến Tk sai luồng chỉ hiện thành cảnh báo "Exception ignored": coi là lỗi để không bị che.
+pytestmark = pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
+
 import qc_liveview as L  # noqa: E402
 import qc_onvif as O  # noqa: E402
 from mock_onvif import MockCamera, make_test_video  # noqa: E402
@@ -169,6 +172,17 @@ def test_detach_keeps_layout_and_title(ui):
     assert w.grid.grid == 16
     assert [c["ip"] if c else None for c in w.grid.cells[:6]] == [m[n].host for n in names] + [None]
     assert "A" in w.top.title() and "16 ô" in w.top.title()
+
+
+def test_close_detached_drops_tk_vars(ui):
+    """Đóng cửa sổ tách phải bỏ biến Tk ngay trên luồng chính, không để bộ gom rác dọn trên luồng zoom quang."""
+    root, app, live, m = ui
+    fill(live, m, ["plain1"], 4)
+    w = live.detach_current()
+    pump(root, 0.3)
+    w.close()
+    pump(root, 0.1)
+    assert w.v_grid is None and w.v_mon is None
 
 
 def test_f11_in_detached_toggles_only_itself(ui):
