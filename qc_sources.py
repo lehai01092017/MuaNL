@@ -14,6 +14,20 @@ DSHOW = "dshow:"
 KIND_LABEL = {"webcam": "Webcam / USB / OBS VirtualCam", "mediamtx": "OBS qua mediamtx", "url": "URL luồng",
               "file": "Video (file)", "screen": "Màn hình máy tính"}
 SCREEN = "screen:"
+# Loại file video chọn được làm nguồn phát (FFmpeg trong app đọc được)
+VIDEO_EXTS = ("mp4", "m4v", "mkv", "avi", "mov", "ts", "m2ts", "mts", "flv", "wmv", "asf", "webm", "mpg", "mpeg",
+              "m2v", "3gp", "vob", "ogv", "mxf", "dv", "h264", "264", "h265", "265", "hevc", "gif")
+
+
+def video_filetypes():
+    """Bộ lọc cho hộp chọn file: tất cả video, rồi từng nhóm, rồi tất cả file."""
+    star = lambda exts: " ".join(f"*.{e}" for e in exts)      # noqa: E731
+    return [("Tất cả video", star(VIDEO_EXTS)), ("MP4 / M4V / MOV", star(("mp4", "m4v", "mov"))),
+            ("MKV / WEBM", star(("mkv", "webm"))), ("AVI / WMV / ASF", star(("avi", "wmv", "asf"))),
+            ("TS / M2TS / MTS (camera, đầu ghi)", star(("ts", "m2ts", "mts"))),
+            ("MPEG / VOB", star(("mpg", "mpeg", "m2v", "vob"))), ("FLV / 3GP / OGV / MXF / DV", star(("flv", "3gp", "ogv", "mxf", "dv"))),
+            ("Luồng thô H.264 / H.265", star(("h264", "264", "h265", "265", "hevc"))), ("GIF động", "*.gif"),
+            ("Tất cả file", "*.*")]
 
 
 def is_source(info):

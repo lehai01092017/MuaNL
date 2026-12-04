@@ -1521,7 +1521,7 @@ def add_source_dialog(app, parent=None):
     ttk.Entry(f, textvariable=v_url, width=60).grid(row=r, column=1, columnspan=3, sticky="w", padx=(20, 0))
     r += 1
 
-    head("④ Video (file .mp4 / .mkv / .avi / .mov…) – phát lặp lại", "file")
+    head("④ Video (file mp4, mkv, avi, mov, ts, m2ts, flv, wmv, webm, mpg, 3gp, mxf, h264/h265…) – phát lặp lại", "file")
     v_file, v_file_audio = tk.StringVar(), tk.BooleanVar(value=True)
     ff = ttk.Frame(f)
     ff.grid(row=r, column=1, columnspan=3, sticky="w", padx=(20, 0))
@@ -1529,8 +1529,7 @@ def add_source_dialog(app, parent=None):
 
     def browse():
         from tkinter import filedialog
-        p = filedialog.askopenfilename(parent=win, filetypes=[("Video", "*.mp4 *.mkv *.avi *.mov *.ts *.flv *.wmv"),
-                                                               ("Tất cả", "*.*")])
+        p = filedialog.askopenfilename(parent=win, filetypes=SRC.video_filetypes())
         if p:
             v_file.set(p)
             v_kind.set("file")

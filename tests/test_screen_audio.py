@@ -134,3 +134,29 @@ def test_real_screen_capture():
         pytest.skip("không đọc được màn hình")
     ok, msg = S.probe(S.screen_url(L.primary(mons)["rect"]), timeout=10)
     assert ok, msg
+
+
+def test_video_filetypes_and_formats(tmp_path):
+    ft = S.video_filetypes()
+    assert ft[0][0] == "Tất cả video" and ft[-1] == ("Tất cả file", "*.*")
+    for e in ("mp4", "mkv", "avi", "mov", "ts", "m2ts", "flv", "wmv", "webm", "mpg", "3gp", "mxf", "h264", "hevc"):
+        assert f"*.{e}" in ft[0][1]
+    import av
+    import numpy as np
+    for ext, codec in (("mkv", "libx264"), ("avi", "mpeg4"), ("webm", "libvpx"), ("ts", "libx264"), ("flv", "flv")):
+        p = str(tmp_path / f"v.{ext}")
+        try:
+            c = av.open(p, "w")
+            v = c.add_stream(codec, rate=15)
+        except Exception:
+            continue                                   # bộ mã hoá không có trong bản FFmpeg này: bỏ qua loại đó
+        v.width, v.height, v.pix_fmt = 160, 120, "yuv420p"
+        for i in range(20):
+            for pk in v.encode(av.VideoFrame.from_ndarray(np.full((120, 160, 3), i * 10, np.uint8), format="bgr24")):
+                c.mux(pk)
+        for pk in v.encode(None):
+            c.mux(pk)
+        c.close()
+        src = S.make_source("file", p)
+        ok, msg = S.probe(src["main_uri"], timeout=8)
+        assert ok, (ext, msg)
