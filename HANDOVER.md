@@ -8,8 +8,8 @@
 - Chưa thử trên thiết bị thật: API HDD Hikvision/Dahua, ghi encoder, đặt giờ/NTP, OBS thật + mediamtx, Npcap.
 - Cần anh quyết: có làm NDI không (cần NDI Runtime trên máy).
 
-- MỚI (05/12, sau phát hành): nhánh `feat/video-wall-bo-cuc` (a80c5dc) – Video Wall 29 mẫu + lưới tuỳ chọn 8×8,
-  CHƯA gộp `quet-camera` (chờ anh bảo). GitHub Actions bản v2.3 trên `quet-camera`: build đạt.
+- MỚI (05/12): nhánh `feat/video-wall-bo-cuc` (Video Wall 29 mẫu + lưới tuỳ chọn 8×8) ĐÃ gộp `quet-camera` theo lệnh
+  anh = bản v2.4. Bản v2.3 trước đó: GitHub Actions build đạt.
 
 ## Cập nhật
 - 05/12/2026 · nhánh `quet-camera` = `feat/phan-tich-luu-tru` (gộp thẳng; code 91059a8, bàn giao ed13de9 + commit này).
