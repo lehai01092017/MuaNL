@@ -665,6 +665,56 @@ class Runner:
         expect("bản gốc" in str(w.tv.item("0", "values")), "dòng đầu phải là bản gốc")
         self.shot_window = w
 
+    def step_28_ap_dung_camera_khac(self):
+        p = getattr(self.app, "ptz_panels", {}) or {}
+        for x in list(p.values()):
+            try:
+                x.top.withdraw()
+            except Exception:
+                pass
+        t = self.app.tabs["view"]
+        self.select_tab(t.frame)
+        m, f = self.mock("motor"), self.mock("fixed", ptz=True)
+        t.list.selection_set(m.host)
+        t.rnb.select(t.video.frame)
+        v = t.video
+        yield from self.wait_until(lambda: v.cur is not None and v.ip == m.host, timeout=20, msg="không đọc cài đặt video")
+        v.recommend()
+        w = v.apply_many()
+        self.extra_windows.append(w)
+        yield 0.3
+        ips = set(w.tv.get_children())
+        expect(m.host not in ips, "danh sách không được có camera đang xem")
+        same = [c for c in self.app.store.all() if c["ip"] != m.host and c.get("model") == m.model]
+        expect(w.cur_type() is None if not same else ips == {c["ip"] for c in same},
+               f"mặc định phải lọc đúng loại camera đang xem ({w.cur_type()}, {ips})")
+        expect(w.checked == {c["ip"] for c in same}, "mặc định phải tick sẵn camera cùng loại")
+        w.set_type(None)                                     # tất cả loại
+        yield 0.2
+        expect(len(w.tv.get_children()) == len(self.app.store.all()) - 1, "Tất cả loại phải hiện đủ camera")
+        w.set_all(True)
+        expect(len(w.checked) == len(self.app.store.all()) - 1, "Chọn tất cả chưa tick hết")
+        w.set_all(False)
+        expect(not w.checked, "Bỏ chọn tất cả chưa bỏ hết")
+        w.set_type(f"{f.maker} {f.model}")                   # cùng loại camera cố định
+        w.set_all(True)
+        w.toggle(self.mock("vivotek").host)                  # tick thêm 1 camera loại khác
+        yield 0.3
+        expect(w.checked == {f.host, self.mock("vivotek").host}, f"tick sai: {w.checked}")
+        self.pick_win = w
+        self.shot_window = w
+
+    def step_29_ap_dung_da_tick(self):
+        w, f = self.pick_win, self.mock("fixed", ptz=True)
+        w.ok()
+        yield from self.wait_until(lambda: f.encoders["ve_main"]["fps"] == 15, timeout=20,
+                                   msg="chưa ghi cấu hình xuống camera đã tick")
+        yield from self.wait_until(lambda: self.mock("vivotek").encoders["ve_main"]["fps"] == 15, timeout=20,
+                                   msg="chưa ghi camera tick thêm")
+        expect(self.mock("dahua").encoders["ve_main"]["fps"] == 25, "camera KHÔNG tick bị ghi nhầm")
+        yield from self.wait_until(lambda: "2/2" in self.app.tabs["view"].video.v_status.get(), timeout=10,
+                                   msg="trạng thái: " + self.app.tabs["view"].video.v_status.get())
+
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:
             try:

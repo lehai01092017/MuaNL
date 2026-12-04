@@ -20,6 +20,12 @@ PTZ chuột phải Live view. Exe thử: `dist_phan_tich_luu_tru\QuetCamera.exe`
   2. Selftest bước 28 `sua_canh_bao`, 29 `dong_bo_gio` (mock clock_offset), chụp màn hình.
   3. HUONG_DAN.txt + CHANGELOG.md, chạy toàn bộ pytest, commit, push nhánh, build exe vào `dist_phan_tich_luu_tru`.
 
+### Xong thêm (04/12/2026)
+- Hộp "Áp dụng cho camera khác" (tab Xem & điều khiển → Cài đặt video): lọc theo loại, tick từng cái / tất cả
+  (`qc_tabs_more.pick_cameras`, `tests/test_pick_cameras.py`, selftest bước 28–29). Toàn bộ 146 test + selftest 29/29 đạt.
+- Quy tắc Claude chung: `scripts/quy-tac-claude/` – máy công ty chạy
+  `powershell -ExecutionPolicy Bypass -File scripts\quy-tac-claude\cai-dat.ps1` một lần.
+
 ### Ghi chú
 - Commit: add từng file, message qua file + `git commit -F`; không commit `dist*`.
 - Chưa kiểm thiết bị thật: API Hikvision/Dahua, ghi encoder, đặt giờ/NTP qua ONVIF.

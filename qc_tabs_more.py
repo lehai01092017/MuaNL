@@ -413,7 +413,7 @@ class VideoPanel:
             v.set("")
         self.read()
 
-    def read(self):
+    def read(self, note=None):
         ip = self.ip
         if not ip:
             return
@@ -439,7 +439,7 @@ class VideoPanel:
             keep = self.v_stream.get() if self.v_stream.get() in names else (names[0] if names else "")
             self.v_stream.set(keep)
             self._pick_stream()
-            self.v_status.set(f"Đã đọc {len(self.encs)} luồng ({'Media2' if self.encs and self.encs[0]['api'] == 'media2' else 'Media1'}).")
+            self.v_status.set(note or f"Đã đọc {len(self.encs)} luồng ({'Media2' if self.encs and self.encs[0]['api'] == 'media2' else 'Media1'}).")
         self.app.worker.submit(work, done=done, error=lambda e: self.v_status.set(f"Cài đặt video: {e}"))
 
     def _pick_stream(self):
@@ -549,9 +549,9 @@ class VideoPanel:
             return self.v_status.set("Chỉnh thông số trước (hoặc bấm Khuyến nghị) rồi mới áp dụng cho camera khác.")
         idx = self.encs.index(self.cur)
         info0 = self.app.store.get(self.ip) or {}
-        pick_cameras(self.app, f"Áp dụng {len(ch)} thông số {self.cur['stream']} cho camera…",
-                     default=lambda c: c.get("model") == info0.get("model"),
-                     on_ok=lambda ips: self._apply_ips(ips, idx, ch))
+        return pick_cameras(self.app, f"Áp dụng {len(ch)} thông số {self.cur['stream']} của {self.ip} cho camera khác",
+                            exclude=self.ip, current_type=cam_type(info0),
+                            on_ok=lambda ips: self._apply_ips(ips, idx, ch))
 
     def _apply_ips(self, ips, idx, ch):
         if not ips:
@@ -575,11 +575,12 @@ class VideoPanel:
 
         def done(res):
             ok = sum(1 for _, m in res if m.startswith("OK"))
-            self.v_status.set(f"Áp dụng: {ok}/{len(res)} camera OK.")
+            msg = f"Áp dụng cho camera khác: {ok}/{len(res)} camera OK."
+            self.v_status.set(msg)
             bad = [f"{ip}: {m}" for ip, m in res if not m.startswith("OK")]
             if bad and not self.app.selftest:
                 messagebox.showwarning("Cài đặt video", "Một số camera không ghi được:\n" + "\n".join(bad[:20]))
-            self.read()
+            self.read(note=msg)
         self.app.worker.submit(work, done=done)
 
     def restore(self):
@@ -595,32 +596,102 @@ class VideoPanel:
                                error=lambda e: self.v_status.set(f"Lỗi khôi phục: {e}"))
 
 
-def pick_cameras(app, title, on_ok, default=None):
-    """Hộp chọn nhiều camera trong danh sách dùng chung."""
+def cam_type(c):
+    """'Loại' camera để chọn hàng loạt: hãng + model."""
+    return f"{c.get('maker', '')} {c.get('model', '')}".strip() or "(không rõ model)"
+
+
+ALL_TYPES = "— Tất cả loại —"
+
+
+def pick_cameras(app, title, on_ok, default=None, exclude=None, current_type=None):
+    """Hộp tick nhiều camera trong danh sách dùng chung.
+    Lọc theo loại (hãng + model) – mặc định đúng loại camera đang xem, tick sẵn cả loại đó;
+    bấm dòng = tick/bỏ từng camera; ô "Chọn tất cả (đang hiện)" = cả loại / cả danh sách."""
     win = tk.Toplevel(app.root)
     win.title(title)
     win.transient(app.root)
-    ttk.Label(win, text=title, padding=(8, 6)).pack(anchor="w")
-    lb = tk.Listbox(win, selectmode="multiple", width=50, height=14, exportselection=False)
-    lb.pack(fill="both", expand=True, padx=8)
-    cams = app.store.all()
-    for i, c in enumerate(cams):
-        lb.insert("end", f"{c['ip']:<16} {c.get('maker', '')} {c.get('model', '')}")
-        if default and default(c):
-            lb.selection_set(i)
+    cams = [c for c in app.store.all() if c["ip"] != exclude]
+    types = {}
+    for c in cams:
+        types[cam_type(c)] = types.get(cam_type(c), 0) + 1
+    checked = {c["ip"] for c in cams if (default(c) if default else current_type and cam_type(c) == current_type)}
+    ttk.Label(win, text=title, padding=(8, 6), font=("Segoe UI", 10, "bold")).pack(anchor="w")
+    top = ttk.Frame(win, padding=(8, 0))
+    top.pack(fill="x")
+    ttk.Label(top, text="Loại camera:").pack(side="left")
+    labels = [ALL_TYPES] + [f"{t}  ({n})" for t, n in sorted(types.items())]
+    v_type = tk.StringVar(value=next((x for x in labels if current_type and x.startswith(current_type + "  (")), ALL_TYPES))
+    cb = ttk.Combobox(top, textvariable=v_type, values=labels, state="readonly", width=34)
+    cb.pack(side="left", padx=4)
+    if current_type and current_type not in types:
+        ttk.Label(win, text=f"Không có camera khác cùng loại {current_type} – đang hiện tất cả loại.",
+                  foreground="#8A5300", padding=(8, 2)).pack(anchor="w")
+    v_all = tk.BooleanVar(value=False)
+    ttk.Checkbutton(top, text="Chọn tất cả (đang hiện)", variable=v_all,
+                    command=lambda: set_all(v_all.get())).pack(side="left", padx=10)
+    tv = ttk.Treeview(win, columns=("chk", "ip", "maker", "model", "name"), show="headings", height=14, selectmode="none")
+    for c_, t_, w_ in (("chk", "☑", 34), ("ip", "IP", 120), ("maker", "Hãng", 110), ("model", "Model", 150),
+                       ("name", "Tên / Dải", 160)):
+        tv.heading(c_, text=t_)
+        tv.column(c_, width=w_, anchor="center" if c_ == "chk" else "w", stretch=c_ == "name")
+    tv.heading("chk", command=lambda: set_all(not v_all.get()))
+    tv.pack(fill="both", expand=True, padx=8, pady=6)
+    v_count = tk.StringVar()
+
+    def cur_type():
+        t = v_type.get()
+        return None if t == ALL_TYPES else t.rsplit("  (", 1)[0]
+
+    def shown():
+        t = cur_type()
+        return [c for c in cams if t is None or cam_type(c) == t]
+
+    def render():
+        tv.delete(*tv.get_children())
+        sh = shown()
+        for c in sh:
+            tv.insert("", "end", iid=c["ip"], values=("☑" if c["ip"] in checked else "☐", c["ip"], c.get("maker", ""),
+                                                       c.get("model", ""), c.get("name", "") or c.get("range", "")))
+        v_all.set(bool(sh) and all(c["ip"] in checked for c in sh))
+        extra = len(checked - {c["ip"] for c in sh})
+        v_count.set(f"Đã chọn {len(checked)} camera" + (f" (có {extra} camera loại khác)" if extra else ""))
+        b_ok.configure(text=f"✔ Áp dụng cho {len(checked)} camera")
+
+    def set_all(on):
+        for c in shown():
+            (checked.add if on else checked.discard)(c["ip"])
+        render()
+
+    def toggle(ip):
+        if ip in checked:
+            checked.discard(ip)
+        else:
+            checked.add(ip)
+        render()
+
+    def set_type(t):
+        v_type.set(next((x for x in labels if x.startswith(t + "  (")), ALL_TYPES) if t else ALL_TYPES)
+        render()
+
+    tv.bind("<Button-1>", lambda e: (toggle(tv.identify_row(e.y)) if tv.identify_row(e.y) else None, "break")[1])
+    tv.bind("<space>", lambda e: toggle(tv.focus()) if tv.focus() else None)
+    cb.bind("<<ComboboxSelected>>", lambda e: render())
     bf = ttk.Frame(win, padding=8)
     bf.pack(fill="x")
-    ttk.Button(bf, text="Chọn tất cả", command=lambda: lb.selection_set(0, "end")).pack(side="left")
-    ttk.Button(bf, text="Bỏ chọn", command=lambda: lb.selection_clear(0, "end")).pack(side="left", padx=4)
+    ttk.Label(bf, textvariable=v_count, foreground="#555").pack(side="left")
+    ttk.Button(bf, text="Bỏ chọn hết", command=lambda: (checked.clear(), render())).pack(side="left", padx=8)
 
     def ok():
-        ips = [cams[i]["ip"] for i in lb.curselection()]
+        ips = [c["ip"] for c in cams if c["ip"] in checked]
         win.destroy()
         on_ok(ips)
-    ttk.Button(bf, text="✔ Áp dụng", command=ok).pack(side="right")
+    b_ok = ttk.Button(bf, text="✔ Áp dụng", command=ok)
+    b_ok.pack(side="right")
     ttk.Button(bf, text="Huỷ", command=win.destroy).pack(side="right", padx=4)
-    win.ok = ok
-    win.lb = lb
+    render()
+    win.ok, win.tv, win.checked, win.toggle, win.set_all, win.set_type = ok, tv, checked, toggle, set_all, set_type
+    win.cur_type = cur_type
     return win
 
 

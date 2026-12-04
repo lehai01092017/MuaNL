@@ -128,6 +128,9 @@ Tác giả: Hailm – hai.le@tnnsi.vn
      Mã hoá (H.264/H.265), Độ phân giải, Kiểu bitrate (CBR/VBR), Chất lượng, Tốc độ khung hình, Bitrate tối đa, GOP.
      Các lựa chọn lấy đúng theo khả năng camera. "★ Khuyến nghị": luồng chính độ phân giải cao nhất, chất lượng cao,
      10–15 fps, 1–4 Mbps theo số megapixel (H.265 nếu có, VBR); luồng phụ ~640 ngang, 10 fps, 512 kbps.
+     "Áp dụng cho camera khác…": hộp tick camera – ô "Loại camera" (hãng + model) mặc định là loại đang xem và tick sẵn
+     cả loại; bấm từng dòng để tick/bỏ; "Chọn tất cả (đang hiện)" = cả loại đang lọc (chọn "— Tất cả loại —" = mọi camera);
+     tick được cả camera khác loại (dòng dưới báo số camera loại khác).
      "✔ Áp dụng" / "Áp dụng cho camera khác…": trước khi ghi, cấu hình video cũ được sao lưu
      (backup\<IP>_video_<ngày_giờ>.json); "↶ Khôi phục" ghi lại bản sao lưu video gần nhất.
 
