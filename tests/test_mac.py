@@ -132,3 +132,10 @@ def test_mac_brand_uses_short_name():
     r = B.mac_brand("00:1A:08:00:00:01", db.lookup)
     assert r["brand"] == "Some Unknown Widgets" and r["group"] == ""
     assert B.mac_brand("02:00:00:00:00:01", db.lookup)["brand"] == "MAC ngẫu nhiên / quản trị cục bộ"
+
+
+def test_onvif_without_maker_is_not_called_camera():
+    kind, conf, why = B.guess_device(mi("", ""), {"ok": True, "maker": "", "model": ""}, [80])
+    assert kind == "Thiết bị ONVIF (không rõ)" and conf == "Trung bình"
+    kind, conf, _ = B.guess_device(mi("Vivotek", B.G_CAMERA), {"ok": True, "maker": "", "model": ""}, [80])
+    assert kind == "Camera" and conf == "Cao"                       # MAC hãng camera + ONVIF: vẫn là camera

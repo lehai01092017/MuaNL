@@ -187,6 +187,10 @@ def guess_device(mac_info=None, onvif=None, ports=None, hostname=""):
         omaker = on["maker"].strip()
         if omaker and brand.split()[0].lower() not in omaker.lower() and omaker.split()[0].lower() not in brand.lower():
             why = [f"MAC: {brand} · ONVIF: {omaker}"]
+    if on.get("ok") and not (on.get("maker") or on.get("model")) and group != G_CAMERA:
+        # trả lời ONVIF nhưng không cho biết hãng/model (gặp ở thiết bị không phải camera): không khẳng định camera
+        why.append("ONVIF không có hãng/model")
+        return "Thiết bị ONVIF (không rõ)", "Trung bình", " + ".join(why)
     if on.get("ok"):
         model = f"{on.get('maker', '')} {on.get('model', '')}"
         nvr = bool(NVR_HINT.search(on.get("model", "") or "")) or (on.get("sources") or 1) > 1 or "nvr" in model.lower()
