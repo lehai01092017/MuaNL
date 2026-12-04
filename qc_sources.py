@@ -16,7 +16,8 @@ KIND_LABEL = {"webcam": "Webcam / USB / OBS VirtualCam", "mediamtx": "OBS qua me
 SCREEN = "screen:"
 # Loại file video chọn được làm nguồn phát (FFmpeg trong app đọc được)
 VIDEO_EXTS = ("mp4", "m4v", "mkv", "avi", "mov", "ts", "m2ts", "mts", "flv", "wmv", "asf", "webm", "mpg", "mpeg",
-              "m2v", "3gp", "vob", "ogv", "mxf", "dv", "h264", "264", "h265", "265", "hevc", "gif")
+              "m2v", "3gp", "3g2", "vob", "ogv", "ogg", "mxf", "dv", "h264", "264", "h265", "265", "hevc", "gif",
+              "rm", "rmvb", "wtv", "y4m", "ivf", "nut", "mjpeg", "mjpg")
 
 
 def video_filetypes():
@@ -25,7 +26,8 @@ def video_filetypes():
     return [("Tất cả video", star(VIDEO_EXTS)), ("MP4 / M4V / MOV", star(("mp4", "m4v", "mov"))),
             ("MKV / WEBM", star(("mkv", "webm"))), ("AVI / WMV / ASF", star(("avi", "wmv", "asf"))),
             ("TS / M2TS / MTS (camera, đầu ghi)", star(("ts", "m2ts", "mts"))),
-            ("MPEG / VOB", star(("mpg", "mpeg", "m2v", "vob"))), ("FLV / 3GP / OGV / MXF / DV", star(("flv", "3gp", "ogv", "mxf", "dv"))),
+            ("MPEG / VOB", star(("mpg", "mpeg", "m2v", "vob"))), ("FLV / 3GP / OGV / MXF / DV", star(("flv", "3gp", "3g2", "ogv", "ogg", "mxf", "dv"))),
+            ("RealMedia / WTV / Y4M / IVF / NUT / MJPEG", star(("rm", "rmvb", "wtv", "y4m", "ivf", "nut", "mjpeg", "mjpg"))),
             ("Luồng thô H.264 / H.265", star(("h264", "264", "h265", "265", "hevc"))), ("GIF động", "*.gif"),
             ("Tất cả file", "*.*")]
 
