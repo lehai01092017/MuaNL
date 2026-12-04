@@ -1371,6 +1371,18 @@ class LiveTab:
         mb["menu"] = self.menu
         ttk.Button(bar, text="⛶ Toàn màn hình (F11)", command=self.open_f11).pack(side="left", padx=4)
         ttk.Checkbutton(bar, text="Giữ zoom quang khi thoát", variable=app.v_keep_optical).pack(side="left", padx=4)
+        self.v_cam_info = tk.BooleanVar(value=bool(app.cfg.get("live_info", False)))
+        ttk.Checkbutton(bar, text="ℹ Thông tin camera", variable=self.v_cam_info,
+                        command=self._toggle_info).pack(side="left", padx=(8, 0))
+        self.v_health = tk.BooleanVar(value=bool(app.cfg.get("live_health", True)))
+        ttk.Checkbutton(bar, text="📊 Sức khoẻ máy", variable=self.v_health,
+                        command=self._toggle_health).pack(side="left", padx=4)
+        app.live_show_info = self.v_cam_info.get()
+        # thanh sức khoẻ: CPU, RAM, app, ổ đĩa, tổng luồng / tốc độ / cảnh báo
+        import qc_health
+        self.health = qc_health.Monitor()
+        self.health_bar = tk.Frame(self.frame, bg="#F3F5F7", padx=6, pady=3)
+        self.health_lbls = []
         self.v_info = tk.StringVar()
         ttk.Label(bar, textvariable=self.v_info, foreground="#555").pack(side="right")
         self.v_saved = tk.StringVar()
@@ -1430,6 +1442,8 @@ class LiveTab:
         app.root.bind("<F11>", lambda e: self.on_f11(app.root) if app.visible(self.frame) else None)
         app.root.bind("<Escape>", lambda e: self.on_esc(app.root) if app.visible(self.frame) else None)
         init_sash(pw, 0.2)
+        if self.v_health.get():
+            self.health_bar.pack(fill="x", pady=(0, 4), before=self.pw)
         self._drag = None
         self.refresh_layouts()
         state = app.cfg.get("last_state")
@@ -1631,7 +1645,67 @@ class LiveTab:
         elif what == "remove":
             self.grid.wall_remove(i)
 
+    def _toggle_info(self):
+        from qc_store import save_settings
+        self.app.live_show_info = self.v_cam_info.get()
+        save_settings({"live_info": self.app.live_show_info})
+
+    def _toggle_health(self):
+        from qc_store import save_settings
+        if self.v_health.get():
+            before = self.wall_bar if self.wall_bar.winfo_ismapped() else self.pw
+            self.health_bar.pack(fill="x", pady=(0, 4), before=before)
+            self.update_health()
+        else:
+            self.health_bar.pack_forget()
+        save_settings({"live_health": self.v_health.get()})
+
+    def stream_totals(self):
+        """(số luồng, tổng kbps, số luồng có cảnh báo, [(tên, cảnh báo)])."""
+        import qc_health as H
+        from qc_video import POOL
+        n, kb, bad = 0, 0.0, []
+        for url, name in list(POOL.active().items()):
+            r = POOL.get(url)
+            if r is None:
+                continue
+            st = r.stats()
+            n += 1
+            kb += st.get("kbps") or 0
+            w = H.stream_warnings(st)
+            if w:
+                info = self.app.store.get(name) or {}
+                bad.append(((info.get("model") if info.get("kind") == "source" else None) or name or url[-24:], w[0]))
+        return n, kb, len(bad), bad
+
+    def update_health(self):
+        """Cập nhật thanh sức khoẻ (gọi mỗi giây khi đang hiện)."""
+        import qc_health as H
+        parts = H.summary_parts(self.health.sample())
+        n, kb, nbad, bad = self.stream_totals()
+        parts.append((f"{n} luồng · tổng {H.fmt_rate(kb)}", "ok"))
+        if nbad:
+            parts.append((f"⚠ {nbad} luồng có cảnh báo: " + "; ".join(f"{a} – {b}" for a, b in bad[:3])
+                          + (" …" if nbad > 3 else ""), "crit"))
+        color = {"ok": "#1E7B34", "warn": "#B9770E", "crit": "#C0392B", "?": "#555"}
+        while len(self.health_lbls) < len(parts):
+            lb = tk.Label(self.health_bar, bg="#F3F5F7", font=("Segoe UI", 9, "bold"))
+            lb.pack(side="left", padx=(0, 14))
+            self.health_lbls.append(lb)
+        for i, lb in enumerate(self.health_lbls):
+            if i < len(parts):
+                lb.configure(text=parts[i][0], fg=color.get(parts[i][1], "#333"))
+            else:
+                lb.configure(text="")
+        self.health_parts = parts
+        return parts
+
     def _info_tick(self):
+        try:
+            if self.v_health.get() and self.app.visible(self.frame):
+                self.update_health()
+        except Exception:
+            pass
         try:
             from qc_video import POOL
             POOL.sweep()                         # dừng hẳn các luồng không ô nào dùng nữa

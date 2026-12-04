@@ -1504,6 +1504,7 @@ def make_live_grid(tk):
                     info = self.app.store.get(cell["ip"]) or {"ip": cell["ip"]}
                     url = stream_url(info, self.stream_of(idx))
                     frame = None
+                    r = None
                     if url:
                         needed[url] = info["ip"]
                         r = self.readers.get(url)
@@ -1538,13 +1539,16 @@ def make_live_grid(tk):
                                           (255, 255, 255), 10 if small else 12, "la"))
                     else:
                         canvas[y:y + ch, x:x + cw] = (30, 18, 18)
-                        texts.append((x + cw // 2, y + ch // 2, f"Mất kết nối – {cell['ip']}" if url else
+                        shown = info.get("model") if info.get("kind") == "source" else cell["ip"]
+                        texts.append((x + cw // 2, y + ch // 2, f"Mất kết nối – {shown}" if url else
                                       f"Không có luồng video – {cell['ip']}", (240, 120, 120), 10 if small else 13, "mm"))
                     ctl = self.app.optical.get(cell["ip"])
                     lab = zoom_label(self.digital(idx), ctl.pos if ctl else None, ctl.maxed if ctl else False,
                                      ctl.busy if ctl else False, bool(ctl and ctl.moved))
                     if lab:
                         texts.append((x + cw - 6, y + 4, lab, (255, 230, 120), 10 if small else 13, "ra"))
+                    if getattr(self.app, "live_show_info", False) and r is not None:
+                        self._info_overlay(texts, canvas, r, x, y, cw, ch, small)
                 if not self.single and self.zoom is None:
                     cv2.rectangle(canvas, (x, y), (x + cw - 1, y + ch - 1),
                                   (150, 150, 150) if self.wall is not None else (70, 70, 70), 1)
@@ -1576,7 +1580,7 @@ def make_live_grid(tk):
                 d = ImageDraw.Draw(img)
                 for tx, ty, s, col, size, anchor in texts:
                     f = get_font(size)
-                    if anchor in ("la", "ra"):
+                    if anchor in ("la", "ra", "ld", "rd"):
                         if s.startswith("🔍 "):
                             self._draw_zoom_label(d, img, tx, ty, s, col, size)
                             continue
@@ -1588,6 +1592,26 @@ def make_live_grid(tk):
             else:
                 self.photo = ImageTk.PhotoImage(img)
                 self.label.configure(image=self.photo)
+
+        def _info_overlay(self, texts, canvas, r, x, y, cw, ch, small):
+            """Lớp 'Thông tin camera': dòng chuẩn nén · độ phân giải · fps · tốc độ truyền + cảnh báo (đỏ), viền đỏ."""
+            import qc_health as H
+            st = r.stats()
+            warns = H.stream_warnings(st)
+            size = 10 if small else 12
+            yb = y + ch - 6
+            line = H.stream_line(st)
+            if small:
+                line = H.fmt_rate(st.get("kbps")) if st.get("kbps") is not None else ""
+                warns = warns[:1]
+            if line:
+                texts.append((x + 6, yb, line, (170, 255, 170), size, "ld"))
+                yb -= size + 8
+            for w_ in reversed(warns[:3]):
+                texts.append((x + 6, yb, "! " + w_, (255, 120, 90), size, "ld"))
+                yb -= size + 8
+            if warns:
+                cv2.rectangle(canvas, (x + 1, y + 1), (x + cw - 2, y + ch - 2), (40, 40, 230), 2)
 
         def _draw_zoom_label(self, d, img, tx, ty, s, col, size):
             """Kính lúp (font emoji) + chữ, canh phải tại (tx, ty)."""

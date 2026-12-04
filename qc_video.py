@@ -37,6 +37,27 @@ class StreamReader(threading.Thread):
         self._run.set()
         self.is_file = os.path.exists(url)
         self.backend = backend or ("av" if av is not None else "cv2")
+        # thống kê cho lớp "Thông tin camera" ở Live view
+        self.codec, self.size = "", (0, 0)
+        self.kbps, self.fps = None, 0.0
+        self.reconnects, self.connected_once = 0, False
+        self._win_t, self._win_bytes, self._win_frames = time.time(), 0, 0
+
+    def _count(self, nbytes=0, frames=0):
+        """Cộng dồn byte / khung trong cửa sổ ~1 s rồi tính kbps, fps."""
+        self._win_bytes += nbytes
+        self._win_frames += frames
+        dt_ = time.time() - self._win_t
+        if dt_ >= 1.0:
+            self.kbps = self._win_bytes * 8 / dt_ / 1000 if self._win_bytes else (None if self.backend != "av" else 0.0)
+            self.fps = self._win_frames / dt_
+            self._win_t, self._win_bytes, self._win_frames = time.time(), 0, 0
+
+    def stats(self):
+        """{status, kbps, fps, codec, w, h, age (giây từ khung gần nhất), reconnects, error}."""
+        age = time.time() - self.frame_time if self.frame_time else None
+        return {"status": self.status, "kbps": self.kbps, "fps": self.fps, "codec": self.codec, "w": self.size[0],
+                "h": self.size[1], "age": age, "reconnects": self.reconnects, "error": self.error}
 
     # --- điều khiển ---
     def pause(self):
@@ -90,6 +111,9 @@ class StreamReader(threading.Thread):
             if self.is_file and got:
                 continue                # file thử: chạy vòng lặp
             self.status = "Mất kết nối"
+            self.kbps, self.fps = 0.0 if self.backend == "av" else None, 0.0
+            if self.connected_once:
+                self.reconnects += 1
             self._stop.wait(RECONNECT_S)
 
     def _read_av(self):
@@ -104,6 +128,10 @@ class StreamReader(threading.Thread):
             container = av.open(self.url, options=None if self.is_file else AV_OPTS, timeout=(5.0, 5.0))
         try:
             stream = container.streams.video[0]
+            try:
+                self.codec = (stream.codec_context.name or "").upper().replace("HEVC", "H.265").replace("H264", "H.264")
+            except Exception:
+                self.codec = ""
             # KHÔNG dùng frame-threading: thoát giữa chừng (tạm dừng) khi có luồng giải mã con làm treo cả app.
             stream.codec_context.thread_type = "SLICE"
             rate = float(stream.average_rate or 0) if self.is_file else 0
@@ -112,7 +140,11 @@ class StreamReader(threading.Thread):
             for packet in container.demux(stream):      # đọc từng gói, tự giải mã -> dừng sạch sẽ
                 if not self._keep_going():
                     break
+                self._count(packet.size or 0)
                 for frame in packet.decode():
+                    self._count(0, 1)
+                    self.connected_once = True
+                    self.size = (frame.width, frame.height)
                     now = time.time()
                     if now - last >= 1.0 / MAX_FPS:
                         self._put(frame.to_ndarray(format="bgr24"))
@@ -139,6 +171,9 @@ class StreamReader(threading.Thread):
                 ok, frame = cap.read()
                 if not ok or frame is None:
                     break
+                self._count(0, 1)
+                self.connected_once = True
+                self.size = (frame.shape[1], frame.shape[0])
                 self._put(frame)
                 got = True
                 if step:

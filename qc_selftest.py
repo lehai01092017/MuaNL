@@ -1161,6 +1161,53 @@ class Runner:
         yield 0.4
         self.shot_window = self.root
 
+    def step_41_thong_tin_va_suc_khoe(self):
+        """Live view: bật 'Thông tin camera' (tốc độ truyền, fps, cảnh báo) + thanh sức khoẻ máy (CPU, RAM, ổ đĩa)."""
+        import qc_sources as SRC
+        t = self.app.tabs["live"]
+        self.select_tab(t.frame)
+        t.grid.leave_zoom()
+        t.grid.holds = {}
+        t.set_grid(4)
+        for i in range(64):
+            t.grid.cells[i] = None
+        bad = SRC.make_source("url", "rtmp://127.0.0.1:1/khong-co", "Nguồn hỏng")
+        self.app.store.upsert(bad)
+        for i, m in enumerate(self.mocks[:3]):
+            t.grid.assign(i, m.host)
+        t.grid.assign(3, bad["ip"])
+        t.v_cam_info.set(True)
+        t._toggle_info()
+        t.v_health.set(True)
+        t._toggle_health()
+        expect(self.app.live_show_info and t.health_bar.winfo_ismapped(), "chưa bật thông tin / thanh sức khoẻ")
+        yield from self.wait_until(lambda: t.grid.frames_ok() >= 3, timeout=20, msg="chưa có hình")
+        yield 2.5                                     # chờ đủ 1 cửa sổ đo tốc độ
+        from qc_video import POOL
+        import qc_health as H
+        from qc_tabs import stream_url
+        st = POOL.get(stream_url(self.app.store.get(self.mocks[0].host), t.grid.stream_of(0))).stats()
+        expect(st["kbps"] and st["fps"] > 0 and st["w"] > 0, f"thống kê luồng: {st}")
+        yield from self.wait_until(lambda: any(r_ and r_.status == "Mất kết nối" for r_ in [
+            POOL.get("rtmp://127.0.0.1:1/khong-co")]), timeout=20, msg="nguồn hỏng chưa báo mất kết nối")
+        parts = t.update_health()
+        txt = " | ".join(p[0] for p in parts)
+        expect(txt.startswith("CPU ") and "RAM " in txt and ":" in txt and "luồng" in txt, "thanh sức khoẻ: " + txt)
+        expect(any("cảnh báo" in p[0] and p[1] == "crit" for p in parts), "thanh sức khoẻ phải báo luồng lỗi: " + txt)
+        expect(H.stream_line(st).count("·") >= 2, "dòng thông tin: " + H.stream_line(st))
+        yield 1.0
+        self.shot_window = self.root
+
+    def step_42_tat_thong_tin(self):
+        t = self.app.tabs["live"]
+        t.v_cam_info.set(False)
+        t._toggle_info()
+        t.v_health.set(False)
+        t._toggle_health()
+        yield 0.3
+        expect(not self.app.live_show_info and not t.health_bar.winfo_ismapped(), "tắt thông tin / sức khoẻ")
+        self.app.store.remove("url:rtmp://127.0.0.1:1/khong-co")
+
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:
             try:

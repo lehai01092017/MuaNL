@@ -1,13 +1,12 @@
 # CHANGELOG – QuetCamera
 
-## Chưa phát hành (nhánh feat/nap-ip-excel)
+## v2.3 – 05/12/2026 (bản build 1.x trên GitHub)
 - **Nạp IP từ Excel**: nút "Nạp IP từ Excel…" dưới ô Dải IP (tab Quét + tab Ping). Đọc .xlsx/.xlsm không cần thư viện
   ngoài, .csv/.txt; cột "IP" + cột "Dải"/"Nhóm"/"Khu vực" thành tên dải; IP liên tiếp gộp thành dải; file app xuất
   chỉ lấy sheet có cột IP (không nạp nhầm cả dải từ sheet thống kê). Selftest bước 22.
 - Sửa test giao diện chập chờn: đóng cửa sổ tách bỏ biến Tk ngay trên luồng chính (trước đây có lúc bị dọn trên
   luồng zoom quang -> "main thread is not in main loop").
 
-## Chưa phát hành (nhánh feat/phan-tich-luu-tru)
 - **Phân tích hệ thống** (tab Quét, `qc_analyze.py`, chỉ đọc): ONVIF, lệch giờ, từng luồng, snapshot, khác firmware;
   đầu ghi Hikvision ISAPI / Dahua CGI đọc ổ cứng + trạng thái ghi từng kênh (`qc_nvr.py`). Xuất Excel.
 - **Tab Đường truyền & Lưu trữ** (`qc_storage.py`, `qc_tabs_more.py`): Mbps, GB/ngày, TB/tháng, số ổ theo RAID 0/1/5/6/10,
@@ -42,6 +41,9 @@
 - **Bố cục lưới phổ biến**: 2, 3 (1 lớn + 2), 6 (1 lớn + 5), 9, 10 (2 lớn + 8), 12, 13 (1 lớn giữa + 12), 20, 25, 36
   (cùng 1/4/8/16/32/64) – `GRID_SPECS` chung một cách tính; ô lớn dùng luồng chính; lưới tự tăng 4 -> 9 -> 16 -> 25 -> 36 -> 64.
   Selftest bước 40.
+- **Live view – Thông tin camera + Sức khoẻ máy**: nút bật/tắt lớp thông tin từng ô (chuẩn nén, độ phân giải, fps,
+  tốc độ truyền, cảnh báo mất kết nối / không có hình / kết nối lại / fps thấp, viền đỏ); thanh sức khoẻ CPU, RAM, app,
+  ổ đĩa, tổng luồng + tốc độ (`qc_health.py`, Windows API qua ctypes, không cần psutil). Selftest 41–42.
 - Selftest chạy riêng vài bước: biến `QC_SELFTEST_ONLY=tu1,tu2` (bước 01 luôn chạy).
 - `scripts/quy-tac-claude/`: quy tắc Claude Code chung (bàn giao khi hạn mức 95%, nén ngữ cảnh 80%) + script cài cho máy khác.
 - Selftest bước 23–31; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).
