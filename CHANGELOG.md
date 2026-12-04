@@ -1,5 +1,10 @@
 # CHANGELOG – QuetCamera
 
+## Chưa phát hành (nhánh feat/nguon-man-hinh)
+- **Live View – nguồn Video (file) và Màn hình máy tính**: quay 1 màn hình làm nguồn phát; chọn âm thanh (âm thanh
+  Windows qua Stereo Mix hoặc sound card), video file lấy tiếng trong file; nghe tiếng 1 nguồn mỗi lúc + vạch mức âm.
+  Màn hình đang làm nguồn phát: cửa sổ Live View không vào được (tách cửa sổ, F11, trải màn hình, kéo vào đều bị chặn).
+
 ## v2.4 – 05/12/2026 (bản build 1.x trên GitHub)
 - **Video Wall nhiều bố cục hơn**: 29 mẫu – mẫu lớn (1 lớn + 16, 1 lớn giữa + 32, 1 lớn giữa + 20, 2 lớn + 16, 4 lớn + 20,
   3 lớn + 18), thêm PIP 3–4 ô, mọi bố cục lưới (tới 8×8 = 64 ô); lưới tuỳ chọn cột × hàng (tối đa 8×8).

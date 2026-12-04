@@ -119,7 +119,12 @@ class StreamReader(threading.Thread):
     def _read_av(self):
         """Đọc tới khi hết luồng / lỗi / tạm dừng. Trả về True nếu đã có ít nhất một khung."""
         got = False
-        if self.url.startswith("dshow:"):          # Webcam / USB / OBS Virtual Camera (DirectShow)
+        if self.url.startswith("screen:"):          # Màn hình máy tính (quay vùng màn hình bằng gdigrab)
+            x, y, w, h = (int(v) for v in self.url[7:].split(","))
+            container = av.open("desktop", format="gdigrab", options={
+                "offset_x": str(x), "offset_y": str(y), "video_size": f"{w}x{h}", "framerate": "12",
+                "draw_mouse": "1"}, timeout=(8.0, 5.0))
+        elif self.url.startswith("dshow:"):          # Webcam / USB / OBS Virtual Camera (DirectShow)
             container = av.open(self.url[6:], format="dshow", options={"rtbufsize": "64M"}, timeout=(8.0, 5.0))
         elif self.url.lower().startswith(("rtmp://", "rtmps://", "http://", "https://", "udp://", "srt://")):
             container = av.open(self.url, options={"analyzeduration": "1000000", "probesize": "1000000"},

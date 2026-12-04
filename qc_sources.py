@@ -11,7 +11,9 @@ import re
 import time
 
 DSHOW = "dshow:"
-KIND_LABEL = {"webcam": "Webcam / USB / OBS VirtualCam", "mediamtx": "OBS qua mediamtx", "url": "URL luồng"}
+KIND_LABEL = {"webcam": "Webcam / USB / OBS VirtualCam", "mediamtx": "OBS qua mediamtx", "url": "URL luồng",
+              "file": "Video (file)", "screen": "Màn hình máy tính"}
+SCREEN = "screen:"
 
 
 def is_source(info):
@@ -24,14 +26,14 @@ def cameras_only(infos):
 
 
 # ---------------------------------------------------------------- Webcam / OBS VirtualCam (DirectShow)
-def parse_dshow_list(lines):
-    """Dòng log 'list_devices' của FFmpeg dshow -> [tên thiết bị video]."""
+def parse_dshow_list(lines, kind="video"):
+    """Dòng log 'list_devices' của FFmpeg dshow -> [tên thiết bị video] (kind='audio': thiết bị thu âm)."""
     text = "".join(str(x[2]) if isinstance(x, tuple) else str(x) for x in lines)
     out = []
-    for name, kind in re.findall(r'"([^"\n]+)"\s*\((video|audio|none)\)', text):
-        if kind == "video" and name not in out:
+    for name, kind_ in re.findall(r'"([^"\n]+)"\s*\((video|audio|none)\)', text):
+        if kind_ == kind and name not in out:
             out.append(name)
-    if not out:                                   # FFmpeg cũ: mục "DirectShow video devices" rồi tới audio
+    if not out and kind == "video":               # FFmpeg cũ: mục "DirectShow video devices" rồi tới audio
         part = text.split("DirectShow audio devices")[0]
         if "DirectShow video devices" in part:
             for name in re.findall(r'"([^"@\n]+)"', part.split("DirectShow video devices", 1)[1]):
@@ -40,8 +42,7 @@ def parse_dshow_list(lines):
     return out
 
 
-def list_webcams():
-    """Tên các thiết bị video DirectShow: webcam USB, OBS Virtual Camera… ([] nếu không có / lỗi)."""
+def _dshow_logs():
     try:
         import av
     except Exception:
@@ -56,7 +57,54 @@ def list_webcams():
                 pass
     finally:
         av.logging.set_level(old if old is not None else av.logging.PANIC)
-    return parse_dshow_list(logs)
+    return logs
+
+
+def list_webcams():
+    """Tên các thiết bị video DirectShow: webcam USB, OBS Virtual Camera… ([] nếu không có / lỗi)."""
+    return parse_dshow_list(_dshow_logs())
+
+
+def list_audio_inputs():
+    """Thiết bị thu âm DirectShow: sound card (Line-in, Mic), 'Stereo Mix' (= âm thanh Windows đang phát)."""
+    return parse_dshow_list(_dshow_logs(), "audio")
+
+
+def is_windows_mix(name):
+    """Thiết bị thu lại âm thanh Windows đang phát (Stereo Mix / What U Hear / Wave Out Mix)."""
+    low = (name or "").lower()
+    return any(k in low for k in ("stereo mix", "what u hear", "wave out", "loopback", "trộn âm"))
+
+
+# ---------------------------------------------------------------- Màn hình máy tính / Video (file)
+def screen_url(rect):
+    x, y, w, h = (int(v) for v in rect)
+    return f"{SCREEN}{x},{y},{w},{h}"
+
+
+def parse_screen_url(url):
+    """'screen:x,y,w,h' -> (x, y, w, h) hoặc None."""
+    if not (url or "").startswith(SCREEN):
+        return None
+    try:
+        x, y, w, h = (int(v) for v in url[len(SCREEN):].split(","))
+    except ValueError:
+        return None
+    return (x, y, w, h) if w > 0 and h > 0 else None
+
+
+def make_screen_source(mon, label, audio=None, block=True):
+    """Nguồn 'Màn hình máy tính': quay đúng vùng màn hình `mon` (gdigrab). block: không cho Live View vào màn hình này."""
+    url = screen_url(mon["rect"])
+    return {"ip": f"screen:{mon['name']}", "kind": "source", "src_kind": "screen", "maker": "Màn hình",
+            "model": label, "main_uri": url, "sub_uri": url, "monitor": mon["name"], "block": bool(block),
+            "audio": audio or {}, "status": "Nguồn video", "ptz": False, "zoom": False, "focus": False}
+
+
+def blocked_monitors(infos):
+    """Tên màn hình đang làm nguồn phát (nguồn 'Màn hình máy tính' có bật chặn Live View)."""
+    return {c.get("monitor") for c in infos or [] if c.get("src_kind") == "screen" and c.get("block", True)
+            and c.get("monitor")}
 
 
 def webcam_url(name):
@@ -99,6 +147,14 @@ def make_source(kind, url, name="", note=""):
     url = (url or "").strip()
     if not url:
         raise ValueError("Thiếu địa chỉ luồng")
+    if kind == "file":
+        import os
+        if not os.path.isfile(url):
+            raise ValueError("Không thấy file video")
+        name = name or os.path.splitext(os.path.basename(url))[0]
+        return {"ip": f"file:{url}", "kind": "source", "src_kind": "file", "maker": "Video", "model": name,
+                "main_uri": url, "sub_uri": url, "note": note, "audio": {"kind": "file"}, "status": "Nguồn video",
+                "ptz": False, "zoom": False, "focus": False}
     if kind == "url" and not re.match(r"(rtsp|rtsps|rtmp|rtmps|http|https|udp|rtp|srt|file)://", url, re.I) \
             and not url.startswith(DSHOW):
         import os

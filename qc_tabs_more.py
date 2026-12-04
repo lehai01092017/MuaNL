@@ -1481,6 +1481,8 @@ def add_source_dialog(app, parent=None):
         v_status.set("Đang tìm webcam / OBS Virtual Camera…")
 
         def done(names):
+            if not win.winfo_exists():
+                return
             cb.configure(values=names)
             if names and v_dev.get() not in names:
                 v_dev.set(next((n for n in names if SRC.is_obs_virtualcam(n)), names[0]))
@@ -1515,8 +1517,65 @@ def add_source_dialog(app, parent=None):
                ).grid(row=3, column=0, sticky="w", pady=(2, 0))
     r += 1
 
-    head("③ URL luồng trực tiếp (rtsp:// rtmp:// http:// udp:// hoặc file video)", "url")
+    head("③ URL luồng trực tiếp (rtsp:// rtmp:// http:// udp://)", "url")
     ttk.Entry(f, textvariable=v_url, width=60).grid(row=r, column=1, columnspan=3, sticky="w", padx=(20, 0))
+    r += 1
+
+    head("④ Video (file .mp4 / .mkv / .avi / .mov…) – phát lặp lại", "file")
+    v_file, v_file_audio = tk.StringVar(), tk.BooleanVar(value=True)
+    ff = ttk.Frame(f)
+    ff.grid(row=r, column=1, columnspan=3, sticky="w", padx=(20, 0))
+    ttk.Entry(ff, textvariable=v_file, width=50).pack(side="left")
+
+    def browse():
+        from tkinter import filedialog
+        p = filedialog.askopenfilename(parent=win, filetypes=[("Video", "*.mp4 *.mkv *.avi *.mov *.ts *.flv *.wmv"),
+                                                               ("Tất cả", "*.*")])
+        if p:
+            v_file.set(p)
+            v_kind.set("file")
+    ttk.Button(ff, text="Chọn file…", command=browse).pack(side="left", padx=4)
+    ttk.Checkbutton(ff, text="Có âm thanh của file", variable=v_file_audio).pack(side="left", padx=4)
+    r += 1
+
+    head("⑤ Màn hình máy tính (quay 1 màn hình làm nguồn phát)", "screen")
+    sf = ttk.Frame(f)
+    sf.grid(row=r, column=1, columnspan=3, sticky="w", padx=(20, 0))
+    import qc_liveview as LV
+    mons = LV.ordered(LV.monitors())
+    mon_labels = [LV.monitor_label(m, mons) for m in mons]
+    v_mon = tk.StringVar(value=mon_labels[-1] if mon_labels else "")
+    ttk.Label(sf, text="Màn hình:").grid(row=0, column=0, sticky="w")
+    ttk.Combobox(sf, textvariable=v_mon, values=mon_labels, state="readonly", width=34).grid(row=0, column=1, sticky="w",
+                                                                                           padx=4)
+    v_block = tk.BooleanVar(value=True)
+    ttk.Checkbutton(sf, text="Không cho cửa sổ Live View vào màn hình này", variable=v_block).grid(
+        row=0, column=2, sticky="w", padx=(8, 0))
+    ttk.Label(sf, text="Âm thanh:").grid(row=1, column=0, sticky="w", pady=(4, 0))
+    NO_AUDIO = "Không có âm thanh"
+    v_audio = tk.StringVar(value=NO_AUDIO)
+    cb_audio = ttk.Combobox(sf, textvariable=v_audio, values=[NO_AUDIO], state="readonly", width=46)
+    cb_audio.grid(row=1, column=1, columnspan=2, sticky="w", padx=4, pady=(4, 0))
+    audio_names = {}
+    v_audio_hint = tk.StringVar()
+    ttk.Label(sf, textvariable=v_audio_hint, foreground="#777", wraplength=520, justify="left").grid(
+        row=2, column=0, columnspan=3, sticky="w")
+
+    def find_audio():
+        def done(devs):
+            if not win.winfo_exists():                 # hộp đã đóng trước khi tìm xong
+                return
+            audio_names.clear()
+            labels = [NO_AUDIO]
+            for d in devs:
+                lab = (f"Âm thanh Windows – {d}" if SRC.is_windows_mix(d) else f"Sound card – {d}")
+                audio_names[lab] = d
+                labels.append(lab)
+            cb_audio.configure(values=labels)
+            mix = [x for x in labels if x.startswith("Âm thanh Windows")]
+            v_audio_hint.set("" if mix else "Muốn lấy âm thanh Windows (tiếng đang phát trên máy): bật 'Stereo Mix' ở "
+                                             "Sound -> Recording rồi mở lại hộp này. Sound card: chọn Line-in / Mic.")
+        app.worker.submit(SRC.list_audio_inputs, done=done, error=lambda e: v_audio_hint.set(f"Lỗi tìm âm thanh: {e}"))
     r += 1
     ttk.Separator(f).grid(row=r, column=0, columnspan=4, sticky="ew", pady=8)
     r += 1
@@ -1537,6 +1596,19 @@ def add_source_dialog(app, parent=None):
             obs, url = SRC.mediamtx_urls(v_host.get(), v_path.get(), v_push.get(), v_read.get())
             note = " · ".join(f"{a}: {b}" for a, b in obs.items())
             return SRC.make_source("mediamtx", url, v_name.get() or f"OBS {v_path.get().strip() or 'obs'}", note)
+        if k == "file":
+            src = SRC.make_source("file", v_file.get(), v_name.get())
+            if not v_file_audio.get():
+                src["audio"] = {}
+            return src
+        if k == "screen":
+            if v_mon.get() not in mon_labels:
+                raise ValueError("Chưa chọn màn hình")
+            mon = mons[mon_labels.index(v_mon.get())]
+            dev = audio_names.get(v_audio.get())
+            audio = {"kind": "dshow", "device": dev} if dev else {}
+            return SRC.make_screen_source(mon, v_name.get() or v_mon.get().split(" ")[0] + " " +
+                                          v_mon.get().split(" ")[1], audio, v_block.get())
         return SRC.make_source("url", v_url.get(), v_name.get())
 
     def update(*a):
@@ -1582,7 +1654,10 @@ def add_source_dialog(app, parent=None):
     update()
     find_devices()
     win.result = None
+    find_audio()
     win.v = {"kind": v_kind, "dev": v_dev, "host": v_host, "path": v_path, "push": v_push, "read": v_read,
-             "url": v_url, "name": v_name, "status": v_status}
+             "url": v_url, "name": v_name, "status": v_status, "file": v_file, "file_audio": v_file_audio,
+             "mon": v_mon, "block": v_block, "audio": v_audio}
+    win.mon_labels, win.audio_names = mon_labels, audio_names
     win.ok, win.test, win.build, win.obs_txt, win.find_devices = ok, test, build, obs_txt, find_devices
     return win

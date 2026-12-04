@@ -211,6 +211,11 @@ class App:
         save_settings({"fisheye": self.fisheye})
 
     def close(self):
+        try:
+            import qc_audio
+            qc_audio.AUDIO.stop()                     # tắt tiếng nguồn đang nghe
+        except Exception:
+            pass
         for p in list(getattr(self, "ptz_panels", {}).values()):
             p.close()
         self.restore_all_optical()
@@ -1181,11 +1186,45 @@ class DetachedWindow:
         self.top.bind("<F11>", lambda e: self.live.on_f11(self.top))
         self.top.bind("<Escape>", lambda e: self.live.on_esc(self.top))
         self.grid.label.bind("<Motion>", self._edge_motion, add="+")
-        self.top.bind("<Configure>", lambda e: self.live.schedule_titles() if e.widget is self.top else None)
+        self.top.bind("<Configure>", lambda e: self._on_configure() if e.widget is self.top else None)
+        self._ok_rect, self._guard_job = None, None
         self.top.protocol("WM_DELETE_WINDOW", self.close)
         if fullscreen:
             self.top.after(250, lambda: self.set_full(True))
         self.top.after(50, self.live.update_titles)
+
+    # --- màn hình đang làm nguồn phát: không cho cửa sổ Live View vào ---
+    def _on_configure(self):
+        self.live.schedule_titles()
+        if self._guard_job is None and not getattr(self, "_closed", False):
+            self._guard_job = self.top.after(150, self.guard)
+
+    def guard(self):
+        """Đang ở màn hình làm nguồn phát -> đưa về chỗ hợp lệ trước đó (hoặc màn hình được phép). Trả True nếu đã dời."""
+        self._guard_job = None
+        if getattr(self, "_closed", False):
+            return False
+        blocked = self.live.blocked()
+        try:
+            rect = self.rect()
+        except Exception:
+            return False
+        mons = self.L.monitors()
+        new = self.L.guard_rect(rect, mons, blocked, self._ok_rect)
+        if new is None:
+            if not blocked or self.L.monitor_of(rect, mons) not in blocked:
+                self._ok_rect = rect
+            return False
+        if self.full:
+            self.full = False
+            self.top.overrideredirect(False)
+            self.bar.place_forget()
+            self.bar.pack(fill="x", before=self.grid.box)
+        self._set_geom(new)
+        self.normal_rect = list(new)
+        self._ok_rect = list(new)
+        self.live.flash("⛔ Màn hình đó đang làm nguồn phát – không đặt cửa sổ Live View vào được.")
+        return True
 
     # --- vị trí / màn hình ---
     def _set_geom(self, r):
@@ -1209,7 +1248,8 @@ class DetachedWindow:
 
     def _fill_monitors(self):
         mons = self.L.monitors()
-        self._mons = self.L.ordered(mons)
+        blocked = self.live.blocked()
+        self._mons = [m for m in self.L.ordered(mons) if m["name"] not in blocked]   # bỏ màn hình đang làm nguồn
         self.cb_mon.configure(values=[self.L.monitor_label(m, mons) for m in self._mons])
 
     def _monitor_chosen(self):
@@ -1219,7 +1259,10 @@ class DetachedWindow:
             self.move_to(self._mons[labels.index(self.v_mon.get())])
 
     def move_to(self, mon):
-        """Chuyển sang màn hình `mon` (giữ toàn màn hình nếu đang bật)."""
+        """Chuyển sang màn hình `mon` (giữ toàn màn hình nếu đang bật). Màn hình đang làm nguồn phát: từ chối."""
+        if mon and mon["name"] in self.live.blocked():
+            self.live.flash("⛔ Màn hình đó đang làm nguồn phát – không đặt cửa sổ Live View vào được.")
+            return False
         if self.full:
             self._apply_full_rect(mon)
         else:
@@ -1519,6 +1562,12 @@ class LiveTab:
         if cur:
             return cur
         mon = self.L.monitor_of_window(self.app.root)
+        blocked = self.blocked()
+        if mon and mon["name"] in blocked:                 # cửa sổ chính đang ở màn hình làm nguồn: F11 sang màn khác
+            mon = self.L.choose_monitor(self.L.monitors(), set(), blocked)
+            if mon is None:
+                self.flash("⛔ Mọi màn hình đều đang làm nguồn phát – không mở toàn màn hình được.")
+                return None
         w = DetachedWindow(self, self.L.copy_grid(self.grid.to_dict()), monitor=mon, fullscreen=True, from_f11=True)
         self.windows.append(w)
         self.update_titles()
@@ -1724,6 +1773,12 @@ class LiveTab:
 
     def _info_tick(self):
         try:
+            if self.blocked():
+                for w in list(self.windows):
+                    w.guard()
+        except Exception:
+            pass
+        try:
             if self.v_health.get() and self.app.visible(self.frame):
                 self.update_health()
         except Exception:
@@ -1739,6 +1794,11 @@ class LiveTab:
             self.app.root.after(1000, self._info_tick)
 
     # --- cửa sổ tách / nhiều màn hình ---
+    def blocked(self):
+        """Màn hình đang làm nguồn phát (nguồn 'Màn hình máy tính') – cửa sổ Live View không được vào."""
+        import qc_sources
+        return qc_sources.blocked_monitors(self.app.store.all())
+
     def used_monitors(self):
         used = set()
         m = self.L.monitor_of_window(self.app.root)
@@ -1751,8 +1811,15 @@ class LiveTab:
         return used
 
     def _new_window(self, grid_dict, mon=None, full=False, rect=None):
+        blocked = self.blocked()
+        if mon is not None and mon["name"] in blocked:
+            self.flash("⛔ Màn hình đó đang làm nguồn phát – chọn màn hình khác cho Live View.")
+            return None
         if mon is None and rect is None:
-            mon = self.L.choose_monitor(self.L.monitors(), self.used_monitors())
+            mon = self.L.choose_monitor(self.L.monitors(), self.used_monitors(), blocked)
+            if mon is None and blocked:
+                self.flash("⛔ Mọi màn hình còn lại đều đang làm nguồn phát – không mở được cửa sổ Live View.")
+                return None
         w = DetachedWindow(self, grid_dict, monitor=mon, rect=rect, fullscreen=full)
         self.windows.append(w)
         self.mark_dirty()
@@ -1774,8 +1841,9 @@ class LiveTab:
             if not w.get("embedded") and w.get("monitor"):
                 saved.setdefault(w["monitor"], w)
         out = []
+        blocked = self.blocked()
         for m in self.L.ordered(mons):
-            if m["primary"]:
+            if m["primary"] or m["name"] in blocked:      # màn hình đang làm nguồn phát: bỏ qua
                 continue
             existing = next((w for w in self.windows if (w.monitor() or {}).get("name") == m["name"]), None)
             if existing:
@@ -1784,7 +1852,9 @@ class LiveTab:
                 out.append(existing)
                 continue
             src = saved.get(m["name"]) or self.grid.to_dict()
-            out.append(self._new_window(self.L.copy_grid(src), m, full=True))
+            nw = self._new_window(self.L.copy_grid(src), m, full=True)
+            if nw:
+                out.append(nw)
         if not out:
             self.app.set_status("Chỉ có 1 màn hình – không có màn hình phụ để trải ra.")
         return out
@@ -1801,7 +1871,10 @@ class LiveTab:
         mons = L.monitors()
         sm = tk.Menu(m, tearoff=0)
         for mon in L.ordered(mons):
-            sm.add_command(label=L.monitor_label(mon, mons), command=lambda mon=mon: self.detach_current(mon, True))
+            if mon["name"] in self.blocked():
+                sm.add_command(label=L.monitor_label(mon, mons) + "  – đang làm nguồn phát", state="disabled")
+            else:
+                sm.add_command(label=L.monitor_label(mon, mons), command=lambda mon=mon: self.detach_current(mon, True))
         m.add_cascade(label="Sang màn hình (toàn màn hình)", menu=sm)
         m.add_command(label="Trải ra tất cả màn hình", command=self.spread_all)
 
@@ -1834,6 +1907,9 @@ class LiveTab:
                     self.v_grid.set(0 if self.grid.wall is not None else self.grid.grid)
                 else:
                     rect, same = L.place_rect(w.get("rect"), w.get("monitor", ""), mons, w.get("rel"))
+                    moved_rect = L.guard_rect(rect, mons, self.blocked())
+                    if moved_rect:                         # màn hình đã lưu đang làm nguồn phát -> màn hình khác
+                        rect, same = moved_rect, False
                     moved += 0 if same else 1
                     win = DetachedWindow(self, w, rect=rect, fullscreen=w.get("fullscreen", False))
                     self.windows.append(win)
