@@ -108,7 +108,7 @@ class TimeSource:
 
 
 def _secs(td):
-    return f"{td.total_seconds():+.0f} giây"
+    return f"{int(round(td.total_seconds())):+d} giây"
 
 
 def backup_time(ip, t, ntp, folder):

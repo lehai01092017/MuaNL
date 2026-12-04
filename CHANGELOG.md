@@ -17,9 +17,13 @@
 - **Cài đặt video** (thẻ trong tab Xem & điều khiển): ONVIF Media2 (H.265) / Media1, giới hạn theo Options của camera,
   nút Khuyến nghị, áp dụng nhiều camera, sao lưu + khôi phục. Camera giả hỗ trợ Media2 + API đầu ghi.
 - **Áp dụng cài đặt video cho camera khác**: hộp tick theo loại (hãng + model), tick từng camera / tất cả; giữ thông báo
-  kết quả "x/y camera OK". Lõi **Sửa cảnh báo + Đồng bộ giờ** (`qc_fix.py`, máy tính / đầu ghi / NTP) – chưa có nút.
+  kết quả "x/y camera OK".
+- **Sửa cảnh báo** (cửa sổ Phân tích): danh sách Hiện tại -> Sẽ đổi thành (giờ, luồng video), tick chọn, sửa có sao lưu,
+  liệt kê riêng cảnh báo phải xử lý tay. **Đồng bộ giờ**: theo máy tính / thiết bị (mặc định đầu ghi) / máy chủ NTP,
+  sửa cả múi giờ; thêm kiểm tra "Múi giờ" trong phân tích (`qc_fix.py`, `CheckTree`, `TimeSourceFrame`).
+- Selftest chạy riêng vài bước: biến `QC_SELFTEST_ONLY=tu1,tu2` (bước 01 luôn chạy).
 - `scripts/quy-tac-claude/`: quy tắc Claude Code chung (bàn giao khi hạn mức 95%, nén ngữ cảnh 80%) + script cài cho máy khác.
-- Selftest bước 23–29; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).
+- Selftest bước 23–31; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).
 
 ## v2.2 – 04/12/2026
 - **Hãng thiết bị theo MAC**: dữ liệu IEEE MA-L/MA-M/MA-S (54.649 tiền tố, ngày 2026-12-04) trong `data/oui_db.txt.gz`

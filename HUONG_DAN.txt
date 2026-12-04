@@ -41,6 +41,17 @@ Tác giả: Hailm – hai.le@tnnsi.vn
        Đầu ghi Hikvision/Dahua: đọc thêm ổ cứng (dung lượng, trạng thái lỗi) và từng kênh (online, đang ghi hay không)
        qua API HTTP của hãng. Màu dòng: xanh Đạt · cam Cảnh báo · đỏ Lỗi. Tick "Chỉ hiện cảnh báo / lỗi" để lọc,
        "⟳ Kiểm lại", "💾 Xuất Excel" (có cột Khuyến nghị).
+     + "🛠 Sửa cảnh báo…": liệt kê các cảnh báo TỰ SỬA ĐƯỢC (lệch giờ / sai múi giờ, luồng video chưa đúng khuyến nghị)
+       với cột "Hiện tại" -> "Sẽ đổi thành"; bỏ tick mục không muốn sửa rồi bấm "Sửa N mục đã chọn" (có hỏi xác nhận).
+       Cảnh báo phải xử lý tay (HDD lỗi, kênh mất kết nối, kênh không ghi…) liệt kê riêng bên dưới.
+       Cài đặt video cũ được sao lưu – khôi phục ở tab Xem & điều khiển -> Cài đặt video -> Khôi phục.
+     + "🕒 Đồng bộ giờ…": đặt giờ cho các thiết bị đã tick theo NGUỒN GIỜ:
+         · Máy tính này
+         · Thiết bị (đầu ghi / server ONVIF) – mặc định đầu ghi đầu tiên: cả hệ thống theo giờ đầu ghi
+         · Máy chủ NTP (IP / tên miền): đặt giờ ngay rồi chuyển thiết bị sang tự lấy giờ NTP
+       "Kiểm tra nguồn" cho biết giờ nguồn lệch máy tính bao nhiêu. Tick "Sửa luôn múi giờ" để sửa thiết bị sai múi giờ
+       (giờ trên hình sai dù đồng hồ đúng). Giờ / NTP cũ được ghi vào backup\<IP>_time_<ngày_giờ>.json.
+       Xong tự Kiểm lại. Tài khoản cần quyền Admin/Operator.
 
 3. TAB "PING DẢI IP"
    - Nhập dải IP, bấm "Ping": Online/Offline, phản hồi (ms), TB (ms), Mất (%), Gửi/Nhận, TTL, MAC, tên máy.

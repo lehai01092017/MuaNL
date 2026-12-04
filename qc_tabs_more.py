@@ -8,9 +8,10 @@ from concurrent.futures import ThreadPoolExecutor
 from tkinter import ttk, messagebox, filedialog
 
 import qc_analyze as A
+import qc_fix as F
 import qc_onvif as O
 import qc_storage as S
-from qc_store import backup_dir, save_settings
+from qc_store import backup_dir, load_settings, save_settings
 from qc_ui import write_xlsx, write_xlsx_multi
 
 PTZ_PAD = [((-1, 1), "↖"), ((0, 1), "↑"), ((1, 1), "↗"),
@@ -875,11 +876,15 @@ class AnalysisWindow:
         ttk.Label(bar, textvariable=self.v_sum, font=("Segoe UI", 10, "bold")).pack(side="left")
         ttk.Button(bar, text="💾 Xuất Excel", command=self.export).pack(side="right")
         ttk.Button(bar, text="⟳ Kiểm lại", command=self.run).pack(side="right", padx=4)
+        ttk.Button(bar, text="🕒 Đồng bộ giờ…", command=self.open_sync).pack(side="right", padx=4)
+        self.b_fix = ttk.Button(bar, text="🛠 Sửa cảnh báo…", command=self.open_fix)
+        self.b_fix.pack(side="right", padx=4)
         self.v_only = tk.BooleanVar(value=False)
         ttk.Checkbutton(bar, text="Chỉ hiện cảnh báo / lỗi", variable=self.v_only,
                         command=lambda: self.table.render()).pack(side="right", padx=8)
-        ttk.Label(self.top, text="Chỉ đọc thông tin, không ghi gì xuống thiết bị. Đầu ghi Hikvision/Dahua: đọc thêm HDD "
-                                 "và trạng thái ghi từng kênh qua API HTTP của hãng.", foreground="#555",
+        ttk.Label(self.top, text="Kiểm tra chỉ đọc. Chỉ khi bấm \"Sửa cảnh báo\" / \"Đồng bộ giờ\" (và xác nhận) mới ghi xuống thiết bị – "
+                                 "cài đặt video và giờ cũ được sao lưu trước. Đầu ghi Hikvision/Dahua: đọc thêm HDD và trạng thái "
+                                 "ghi từng kênh qua API HTTP của hãng.", foreground="#555",
                   padding=(8, 0)).pack(anchor="w")
         self.prog = ttk.Progressbar(self.top, mode="determinate")
         self.prog.pack(fill="x", padx=8, pady=4)
@@ -934,6 +939,18 @@ class AnalysisWindow:
         except tk.TclError:
             pass
 
+    def infos(self):
+        return [i for i in (self.app.store.get(ip) for ip in self.ips) if i]
+
+    def kind_of(self, ip):
+        return (self.sums.get(ip) or {}).get("kind", "")
+
+    def open_sync(self):
+        return SyncTimeDialog(self)
+
+    def open_fix(self):
+        return FixDialog(self)
+
     def export(self, path=None):
         if not self.rows:
             return
@@ -950,6 +967,334 @@ class AnalysisWindow:
             except Exception:
                 pass
         return path
+
+
+class CheckTree:
+    """Treeview có cột ☑ đầu dòng: bấm dòng = tick/bỏ, bấm tiêu đề ☑ = tất cả."""
+
+    def __init__(self, parent, cols, widths, height=10):
+        self.checked = set()
+        self.tv = ttk.Treeview(parent, columns=("chk",) + tuple(cols), show="headings", height=height, selectmode="none")
+        self.tv.heading("chk", text="☑", command=lambda: self.set_all(len(self.checked) < len(self.tv.get_children())))
+        self.tv.column("chk", width=30, anchor="center", stretch=False)
+        for c in cols:
+            self.tv.heading(c, text=c)
+            self.tv.column(c, width=widths.get(c, 100), stretch=c == cols[-1])
+        self.tv.bind("<Button-1>", self._click)
+        self.on_change = None
+
+    def _click(self, e):
+        iid = self.tv.identify_row(e.y)
+        if iid and self.tv.identify_region(e.x, e.y) == "cell":
+            self.toggle(iid)
+        return "break"
+
+    def add(self, iid, values, checked=True, tags=()):
+        self.tv.insert("", "end", iid=iid, values=("☑" if checked else "☐",) + tuple(values), tags=tags)
+        if checked:
+            self.checked.add(iid)
+
+    def _show(self, iid):
+        self.tv.set(iid, "chk", "☑" if iid in self.checked else "☐")
+
+    def toggle(self, iid):
+        (self.checked.discard if iid in self.checked else self.checked.add)(iid)
+        self._show(iid)
+        if self.on_change:
+            self.on_change()
+
+    def set_all(self, on):
+        self.checked = set(self.tv.get_children()) if on else set()
+        for iid in self.tv.get_children():
+            self._show(iid)
+        if self.on_change:
+            self.on_change()
+
+    def set(self, iid, col, val):
+        try:
+            self.tv.set(iid, col, val)
+        except tk.TclError:
+            pass
+
+
+class TimeSourceFrame:
+    """Chọn nguồn giờ: máy tính / thiết bị (đầu ghi, server) / máy chủ NTP."""
+
+    def __init__(self, parent, app, infos, kind_of):
+        self.app = app
+        self.f = ttk.LabelFrame(parent, text="Nguồn giờ", padding=6)
+        self.devs = infos
+        nvrs = [i for i in infos if kind_of(i["ip"]) == "Đầu ghi"]
+        self.labels = [f"{i['ip']}  {i.get('model', '')}" + ("  (đầu ghi)" if kind_of(i["ip"]) == "Đầu ghi" else "")
+                       for i in infos]
+        try:
+            st = load_settings().get("time_sync") or {}
+        except Exception:
+            st = {}
+        self.v_kind = tk.StringVar(value=st.get("kind") or ("device" if nvrs else "pc"))
+        self.v_dev = tk.StringVar(value=self.labels[infos.index(nvrs[0])] if nvrs else (self.labels[0] if self.labels else ""))
+        self.v_ntp = tk.StringVar(value=st.get("ntp", ""))
+        self.v_tz = tk.BooleanVar(value=True)
+        self.v_test = tk.StringVar()
+        now = dt.datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+        ttk.Radiobutton(self.f, text=f"Máy tính này (giờ hiện tại {now})", value="pc",
+                        variable=self.v_kind).grid(row=0, column=0, columnspan=3, sticky="w")
+        ttk.Radiobutton(self.f, text="Thiết bị (đầu ghi / server ONVIF):", value="device",
+                        variable=self.v_kind).grid(row=1, column=0, sticky="w")
+        cb = ttk.Combobox(self.f, textvariable=self.v_dev, values=self.labels, state="readonly", width=38)
+        cb.grid(row=1, column=1, sticky="w", padx=4)
+        cb.bind("<<ComboboxSelected>>", lambda e: self.v_kind.set("device"))
+        ttk.Radiobutton(self.f, text="Máy chủ NTP (IP / tên miền):", value="ntp",
+                        variable=self.v_kind).grid(row=2, column=0, sticky="w")
+        e = ttk.Entry(self.f, textvariable=self.v_ntp, width=24)
+        e.grid(row=2, column=1, sticky="w", padx=4)
+        e.bind("<FocusIn>", lambda ev: self.v_kind.set("ntp"))
+        ttk.Button(self.f, text="Kiểm tra nguồn", command=self.test).grid(row=1, column=2, rowspan=2, padx=4)
+        ttk.Checkbutton(self.f, text=f"Sửa luôn múi giờ thiết bị nếu khác máy tính ({F.tz_label(F.pc_tz_offset_s())})",
+                        variable=self.v_tz).grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        ttk.Label(self.f, textvariable=self.v_test, foreground="#555").grid(row=4, column=0, columnspan=3, sticky="w")
+        ttk.Label(self.f, text="NTP: thiết bị được đặt giờ ngay rồi chuyển sang tự lấy giờ từ máy chủ đó (máy chủ phải "
+                               "truy cập được từ mạng camera).", foreground="#777").grid(row=5, column=0, columnspan=3, sticky="w")
+
+    def source(self):
+        k = self.v_kind.get()
+        dev = self.devs[self.labels.index(self.v_dev.get())] if k == "device" and self.v_dev.get() in self.labels else None
+        try:
+            save_settings({"time_sync": {"kind": k, "ntp": self.v_ntp.get().strip()}})
+        except Exception:
+            pass
+        return F.TimeSource(k, device=dev, server=self.v_ntp.get(), set_tz=self.v_tz.get())
+
+    def test(self):
+        src = self.source()
+        self.v_test.set(f"Đang hỏi giờ {src.label()}…")
+
+        def done(s):
+            t = (dt.datetime.now() + s.delta).strftime("%H:%M:%S")
+            self.v_test.set(f"{s.label()}: {t}, lệch {s.delta.total_seconds():+.0f} giây so với máy tính"
+                            + (f" – {s.note}" if s.note else ""))
+        self.app.worker.submit(src.prepare, done=done, error=lambda e: self.v_test.set(f"Lỗi: {e}"))
+
+
+def _run_jobs(app, jobs, on_one, on_done, workers=8):
+    """jobs: [(iid, fn)] chạy song song; on_one(iid, msg) và on_done() trên luồng giao diện."""
+    def one(iid, fn):
+        try:
+            m = fn()
+        except Exception as e:      # noqa: BLE001
+            m = f"Lỗi: {e}"
+        app.worker.call_soon(on_one, iid, m)
+
+    def work():
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            list(ex.map(lambda j: one(*j), jobs))
+    app.worker.submit(work, done=lambda _: on_done())
+
+
+class SyncTimeDialog:
+    """Đồng bộ giờ toàn bộ thiết bị trong cửa sổ Phân tích theo một nguồn giờ."""
+
+    def __init__(self, aw):
+        self.aw, self.app = aw, aw.app
+        self.top = tk.Toplevel(aw.top)
+        self.top.title("Đồng bộ giờ thiết bị")
+        self.top.transient(aw.top)
+        self.top.geometry("820x560")
+        infos = aw.infos()
+        self.infos = {i["ip"]: i for i in infos}
+        self.src_f = TimeSourceFrame(self.top, self.app, infos, aw.kind_of)
+        self.src_f.f.pack(fill="x", padx=8, pady=6)
+        bar = ttk.Frame(self.top, padding=(8, 0))
+        bar.pack(fill="x")
+        ttk.Label(bar, text="Thiết bị cần đặt giờ (bấm dòng để tick / bỏ):").pack(side="left")
+        ttk.Button(bar, text="Chỉ thiết bị lệch giờ", command=self.only_wrong).pack(side="right")
+        ttk.Button(bar, text="Chọn tất cả", command=lambda: self.ct.set_all(True)).pack(side="right", padx=4)
+        tf = ttk.Frame(self.top, padding=(8, 4))
+        tf.pack(fill="both", expand=True)
+        self.ct = CheckTree(tf, ("IP", "Thiết bị", "Model", "Lần kiểm trước", "Kết quả"),
+                            {"IP": 110, "Thiết bị": 70, "Model": 140, "Lần kiểm trước": 200, "Kết quả": 240}, height=12)
+        self.ct.tv.pack(fill="both", expand=True)
+        clock = {r["IP"]: r for r in aw.rows if r["Hạng mục"] in ("Đồng hồ", "Múi giờ")}
+        self.wrong = {r["IP"] for r in aw.rows if r["Hạng mục"] in ("Đồng hồ", "Múi giờ") and r["Kết quả"] == A.WARN}
+        for i in infos:
+            c = clock.get(i["ip"])
+            self.ct.add(i["ip"], (i["ip"], aw.kind_of(i["ip"]), i.get("model", ""), c["Chi tiết"] if c else "", ""))
+        self.ct.on_change = self._count
+        bf = ttk.Frame(self.top, padding=8)
+        bf.pack(fill="x")
+        self.v_status = tk.StringVar()
+        ttk.Label(bf, textvariable=self.v_status).pack(side="left")
+        self.b_go = ttk.Button(bf, text="🕒 Đồng bộ giờ", command=self.go)
+        self.b_go.pack(side="right")
+        ttk.Button(bf, text="Đóng", command=self.top.destroy).pack(side="right", padx=4)
+        self.busy = False
+        self._count()
+
+    def only_wrong(self):
+        self.ct.checked = set(self.wrong)
+        for iid in self.ct.tv.get_children():
+            self.ct._show(iid)
+        self._count()
+
+    def _count(self):
+        self.b_go.configure(text=f"🕒 Đồng bộ giờ {len(self.ct.checked)} thiết bị")
+
+    def go(self, confirm=True):
+        ips = [ip for ip in self.ct.tv.get_children() if ip in self.ct.checked]
+        if not ips or self.busy:
+            return
+        src = self.src_f.source()
+        if confirm and not self.app.confirm("Đồng bộ giờ", f"Đặt giờ {len(ips)} thiết bị theo {src.label()}?\n"
+                                                           "Giờ / NTP cũ được ghi vào thư mục backup."):
+            return
+        self.busy = True
+        self.left = len(ips)
+        self.v_status.set(f"Đang đọc giờ {src.label()}…")
+        folder = backup_dir()
+
+        def prepared(s):
+            self.v_status.set(f"Đang đặt giờ {len(ips)} thiết bị theo {s.label()}…" + (f" ({s.note})" if s.note else ""))
+            _run_jobs(self.app, [(ip, lambda ip=ip: F.sync_time(self.infos[ip], s, folder)) for ip in ips],
+                      self._one, self._done)
+
+        def failed(e):
+            self.busy = False
+            self.v_status.set(f"Không đọc được nguồn giờ: {e}")
+        self.app.worker.submit(src.prepare, done=prepared, error=failed)
+
+    def _one(self, ip, msg):
+        self.ct.set(ip, "Kết quả", msg)
+        self.left -= 1
+
+    def _done(self):
+        self.busy = False
+        res = [self.ct.tv.set(i, "Kết quả") for i in self.ct.tv.get_children() if i in self.ct.checked]
+        ok = sum(1 for m in res if m.startswith(("OK", "Nguồn")))
+        self.v_status.set(f"Xong: {ok}/{len(res)} thiết bị OK. Đang kiểm lại…")
+        self.aw.run()
+
+
+class FixDialog:
+    """Danh sách việc tự sửa được (giờ, luồng video) -> tick -> ghi. Cảnh báo phải sửa tay được liệt kê riêng."""
+
+    def __init__(self, aw):
+        self.aw, self.app = aw, aw.app
+        self.top = tk.Toplevel(aw.top)
+        self.top.title("Sửa cảnh báo")
+        self.top.transient(aw.top)
+        self.top.geometry("1000x640")
+        self.fixable = A.fixable(aw.rows)
+        infos = aw.infos()
+        self.infos = {i["ip"]: i for i in infos}
+        self.v_status = tk.StringVar(value=f"Đang đọc cấu hình {len(self.fixable)} thiết bị…")
+        ttk.Label(self.top, textvariable=self.v_status, font=("Segoe UI", 10, "bold"), padding=(8, 6)).pack(anchor="w")
+        tf = ttk.Frame(self.top, padding=(8, 0))
+        tf.pack(fill="both", expand=True)
+        self.ct = CheckTree(tf, ("IP", "Hạng mục", "Hiện tại", "Sẽ đổi thành", "Kết quả"),
+                            {"IP": 110, "Hạng mục": 90, "Hiện tại": 260, "Sẽ đổi thành": 260, "Kết quả": 200}, height=10)
+        self.ct.tv.pack(fill="both", expand=True)
+        self.ct.on_change = self._count
+        self.src_f = None
+        if any("clock" in k for k in self.fixable.values()):
+            self.src_f = TimeSourceFrame(self.top, self.app, infos, aw.kind_of)
+            self.src_f.f.pack(fill="x", padx=8, pady=4)
+        manual = [r for r in aw.rows if r["Kết quả"] in (A.WARN, A.ERR) and not r.get("fix")]
+        if manual:
+            mf = ttk.LabelFrame(self.top, text=f"{len(manual)} cảnh báo / lỗi phải xử lý tay", padding=4)
+            mf.pack(fill="x", padx=8, pady=4)
+            lb = tk.Listbox(mf, height=min(5, len(manual)))
+            for r in manual:
+                lb.insert("end", f"{r['IP']}  {r['Hạng mục']}: {r['Chi tiết']}  →  {r['Khuyến nghị']}")
+            lb.pack(fill="x")
+        bf = ttk.Frame(self.top, padding=8)
+        bf.pack(fill="x")
+        ttk.Label(bf, text="Cài đặt video cũ được sao lưu – khôi phục ở tab Xem & điều khiển → Cài đặt video → Khôi phục.",
+                  foreground="#555").pack(side="left")
+        self.b_go = ttk.Button(bf, text="🛠 Sửa", command=self.go)
+        self.b_go.pack(side="right")
+        self.b_go.state(["disabled"])
+        ttk.Button(bf, text="Đóng", command=self.top.destroy).pack(side="right", padx=4)
+        self.items, self.busy, self.ready = {}, False, False
+        self.app.worker.submit(self._plan, done=self._planned)
+
+    def _plan(self):
+        out, errs = [], []
+
+        def one(ip):
+            try:
+                return F.plan_fixes(self.infos[ip], self.fixable[ip]), None
+            except Exception as e:      # noqa: BLE001
+                return [], f"{ip}: {e}"
+        ips = [ip for ip in self.fixable if ip in self.infos]
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for items, err in ex.map(one, ips):
+                out += items
+                if err:
+                    errs.append(err)
+        return out, errs
+
+    def _planned(self, r):
+        items, errs = r
+        items.sort(key=lambda it: (tuple(int(x) if x.isdigit() else 0 for x in it["ip"].split(".")), it["kind"] != "clock"))
+        clock = {}
+        for row in self.aw.rows:
+            if row["Hạng mục"] in ("Đồng hồ", "Múi giờ") and row["Kết quả"] == A.WARN:
+                clock.setdefault(row["IP"], []).append(row["Chi tiết"])
+        for it in items:
+            if it["kind"] == "clock" and it["ip"] in clock:
+                it["before"] = "; ".join(clock[it["ip"]])
+        try:
+            for n, it in enumerate(items):
+                iid = str(n)
+                self.items[iid] = it
+                self.ct.add(iid, (it["ip"], it["item"], it["before"], it["after"], ""))
+        except tk.TclError:
+            return
+        self.ready = True
+        self.v_status.set(f"{len(items)} mục sửa được – bỏ tick mục không muốn sửa." +
+                          (f" Không đọc được: {'; '.join(errs)}" if errs else "") if items else
+                          "Không có cảnh báo nào tự sửa được." + (f" Lỗi: {'; '.join(errs)}" if errs else ""))
+        self._count()
+
+    def _count(self):
+        n = len(self.ct.checked)
+        self.b_go.configure(text=f"🛠 Sửa {n} mục đã chọn")
+        self.b_go.state(["!disabled"] if n and self.ready and not self.busy else ["disabled"])
+
+    def go(self, confirm=True):
+        iids = [i for i in self.ct.tv.get_children() if i in self.ct.checked]
+        if not iids or self.busy:
+            return
+        clock = any(self.items[i]["kind"] == "clock" for i in iids)
+        src = self.src_f.source() if (clock and self.src_f) else F.TimeSource()
+        if confirm and not self.app.confirm("Sửa cảnh báo", f"Ghi {len(iids)} thay đổi xuống thiết bị"
+                                            + (f" (giờ theo {src.label()})" if clock else "") + "?"):
+            return
+        self.busy = True
+        self._count()
+        folder = backup_dir()
+        self.v_status.set("Đang sửa…")
+
+        def start(s):
+            _run_jobs(self.app, [(i, lambda i=i: F.apply_fix(self.infos[self.items[i]["ip"]], self.items[i], s, folder))
+                                 for i in iids], lambda i, m: self.ct.set(i, "Kết quả", m), lambda: self._done(iids))
+
+        def failed(e):
+            self.busy = False
+            self._count()
+            self.v_status.set(f"Không đọc được nguồn giờ: {e}")
+        if clock:
+            self.app.worker.submit(src.prepare, done=start, error=failed)
+        else:
+            start(src)
+
+    def _done(self, iids):
+        self.busy = False
+        res = [self.ct.tv.set(i, "Kết quả") for i in iids]
+        ok = sum(1 for m in res if m.startswith(("OK", "Nguồn")))
+        self.v_status.set(f"Xong: {ok}/{len(res)} mục OK. Cửa sổ Phân tích đang kiểm lại…")
+        self._count()
+        self.aw.run()
 
 
 # ================================================================ CHỌN BẢN SAO LƯU HÌNH ẢNH

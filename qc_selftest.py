@@ -69,6 +69,9 @@ class Runner:
         self.results = []
         self.n = 0
         self.steps = [(name[8:], getattr(self, name)) for name in sorted(dir(self)) if name.startswith("step_")]
+        only = [x.strip() for x in os.environ.get("QC_SELFTEST_ONLY", "").split(",") if x.strip()]
+        if only:      # chỉ chạy bước có tên chứa một trong các chữ này (+ bước 01 nạp camera)
+            self.steps = [(n, f) for n, f in self.steps if f.__name__.startswith("step_01") or any(o in n for o in only)]
         self.extra_windows = []
 
     # --- lịch chạy: mỗi bước là generator, yield số giây cần chờ ---
@@ -575,6 +578,7 @@ class Runner:
         self.app.store.upsert(O.enrich(nvr.host, nvr.port, "admin", "test123", web_port=nvr.port, timeout=3))
         self.app.nb.select(0)
         w = self.app.open_analysis(self.app.store.ips())
+        self.aw = w
         self.extra_windows.append(w.top)
         w.top.geometry("1250x620+20+40")
         w.top.attributes("-topmost", True)
@@ -714,6 +718,65 @@ class Runner:
         expect(self.mock("dahua").encoders["ve_main"]["fps"] == 25, "camera KHÔNG tick bị ghi nhầm")
         yield from self.wait_until(lambda: "2/2" in self.app.tabs["view"].video.v_status.get(), timeout=10,
                                    msg="trạng thái: " + self.app.tabs["view"].video.v_status.get())
+
+    def step_30_sua_canh_bao(self):
+        """Sửa cảnh báo: 1 camera lệch giờ 500 s + luồng chính 25 fps -> sửa theo giờ máy tính + thông số khuyến nghị."""
+        import qc_tabs_more as TM
+        w = self.aw
+        w.top.deiconify()
+        m = self.mock("fixed", ptz=True)
+        m.clock_offset = 500
+        m.encoders["ve_main"].update(encoding="H264", w=1280, h=720, fps=25, bitrate=4096, cbr=True)
+        w.run()
+        yield from self.wait_until(lambda: getattr(w, "left", 1) == 0, timeout=40, msg="phân tích lại chưa xong")
+        expect(any(r["IP"] == m.host and r["Hạng mục"] == "Đồng hồ" and r.get("fix") for r in w.rows),
+               "phân tích không báo lệch giờ")
+        d = w.open_fix()
+        expect(isinstance(d, TM.FixDialog), "không mở được hộp Sửa cảnh báo")
+        d.top.geometry("1000x640+40+60")
+        d.top.attributes("-topmost", True)
+        yield from self.wait_until(lambda: d.ready, timeout=40, msg="chưa lập xong danh sách sửa")
+        mine = {it["item"]: iid for iid, it in d.items.items() if it["ip"] == m.host}
+        expect("Đồng hồ" in mine and "Luồng chính" in mine, f"thiếu mục sửa cho {m.host}: {list(mine)}")
+        d.src_f.v_kind.set("pc")
+        d.ct.set_all(False)                       # chỉ sửa 2 mục của camera này
+        for iid in mine.values():
+            d.ct.toggle(iid)
+        d.go(confirm=False)
+        yield from self.wait_until(lambda: not d.busy, timeout=40, msg="sửa chưa xong")
+        expect(abs(m.clock_offset) < 5, f"giờ chưa đúng: lệch {m.clock_offset:.0f} s")
+        expect(m.encoders["ve_main"]["fps"] == 15, f"luồng chính chưa sửa: {m.encoders['ve_main']}")
+        expect("2/2" in d.v_status.get(), "trạng thái: " + d.v_status.get())
+        expect(self.mock("dahua").clock_offset == 0, "thiết bị không tick bị sửa nhầm")
+        self.fix_dialog = d
+        self.shot_window = d.top
+
+    def step_31_dong_bo_gio(self):
+        """Đồng bộ giờ cả hệ thống theo đầu ghi (nhanh 40 s so với máy tính)."""
+        try:
+            self.fix_dialog.top.withdraw()
+        except Exception:
+            pass
+        w = self.aw
+        nvr = self.extra_mocks[0]
+        nvr.clock_offset = 40
+        for m in self.mocks:
+            m.clock_offset = -300
+        d = w.open_sync()
+        d.top.geometry("820x560+60+80")
+        d.top.attributes("-topmost", True)
+        yield 0.3
+        expect(nvr.host in d.src_f.v_dev.get(), f"thiết bị nguồn mặc định phải là đầu ghi: {d.src_f.v_dev.get()}")
+        d.src_f.v_kind.set("device")
+        d.ct.set_all(True)
+        expect(len(d.ct.checked) == len(self.mocks) + 1, "Chọn tất cả chưa tick hết")
+        d.go(confirm=False)
+        yield from self.wait_until(lambda: not d.busy, timeout=40, msg="đồng bộ giờ chưa xong")
+        bad = [(m.host, round(m.clock_offset)) for m in self.mocks if not 35 < m.clock_offset < 45]
+        expect(not bad, f"camera chưa theo giờ đầu ghi: {bad}")
+        expect(nvr.clock_offset == 40, "đầu ghi (nguồn) không được đổi giờ")
+        expect(d.ct.tv.set(nvr.host, "Kết quả").startswith("Nguồn"), "dòng đầu ghi phải ghi 'Nguồn giờ'")
+        self.shot_window = d.top
 
     def step_27_ptz_chuot_phai_live(self):
         for x in self.extra_windows:
