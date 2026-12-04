@@ -544,6 +544,8 @@ def make_range_input(tk, ttk):
             self.lbl = tk.Label(left, textvariable=self.v_count, anchor="w", justify="left", wraplength=360,
                                 fg="#555")
             self.lbl.pack(anchor="w", fill="x")
+            self.b_excel = ttk.Button(left, text="📂 Nạp IP từ Excel…", command=self.import_dialog)
+            self.b_excel.pack(anchor="w", pady=(2, 0))
             self.text.bind("<KeyRelease>", lambda e: self.update_count())
             self.text.bind("<<Paste>>", lambda e: self.text.after(10, self.update_count))
             right = ttk.Frame(self.frame)
@@ -625,5 +627,39 @@ def make_range_input(tk, ttk):
             sel = [int(i) for i in self.tv.selection()]
             if sel:
                 self.saved.remove(sel)
+
+        # --- nạp từ Excel ---
+        def import_file(self, path):
+            """Thêm IP đọc từ file vào cuối ô nhập (không xoá dải đang có). Trả (số_IP, số_ô_bỏ_qua, lỗi)."""
+            from qc_report import ip_lines_from_tables, read_table_file
+            try:
+                text, n, skipped = ip_lines_from_tables(read_table_file(path),
+                                                        os.path.splitext(os.path.basename(path))[0])
+            except Exception as e:      # noqa: BLE001 – file hỏng / không phải Excel
+                return 0, 0, str(e) or e.__class__.__name__
+            if n:
+                cur = self.typed()
+                self.set_text(cur + "\n" + text if cur else text)
+            return n, skipped, ""
+
+        def import_dialog(self):
+            from tkinter import filedialog, messagebox
+            top = self.frame.winfo_toplevel()
+            fp = filedialog.askopenfilename(parent=top, title="Chọn file Excel có danh sách IP",
+                                            filetypes=[("Excel / CSV", "*.xlsx *.xlsm *.csv *.txt"),
+                                                       ("Tất cả", "*.*")])
+            if not fp:
+                return
+            n, skipped, err = self.import_file(fp)
+            name = os.path.basename(fp)
+            if err:
+                messagebox.showerror("Nạp IP từ Excel", f"Không đọc được {name}:\n{err}", parent=top)
+            elif not n:
+                messagebox.showwarning("Nạp IP từ Excel", f"Không tìm thấy địa chỉ IP nào trong {name}.\n"
+                                       "Cần một cột tiêu đề 'IP' (hoặc các ô ghi IP dạng 192.168.1.10).", parent=top)
+            else:
+                extra = f"\nBỏ qua {skipped} ô trong cột IP không phải địa chỉ IP." if skipped else ""
+                messagebox.showinfo("Nạp IP từ Excel", f"Đã thêm {n} địa chỉ IP từ {name} vào ô dải IP.{extra}",
+                                    parent=top)
 
     return RangeInput

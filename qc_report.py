@@ -80,6 +80,155 @@ def all_ips(groups):
     return [ip for _, ips in groups for ip in ips]
 
 
+# ---------------------------------------------------------------- nạp danh sách IP từ Excel / CSV
+IP_HEADERS = {"ip", "địa chỉ ip", "dia chi ip", "ip address", "ip camera", "địa chỉ", "address"}
+NAME_HEADERS = {"dải", "tên dải", "nhóm", "khu vực", "khu", "range", "group", "zone"}
+_IP_LIKE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}(\s*-\s*[\d.]+|/\d{1,2})?$")
+_XNS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_RNS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def _col_index(ref):
+    n = 0
+    for ch in ref:
+        if not ch.isalpha():
+            break
+        n = n * 26 + ord(ch.upper()) - 64
+    return n - 1
+
+
+def read_xlsx(path):
+    """Đọc .xlsx/.xlsm không cần thư viện ngoài: [(tên_sheet, [[ô dạng chữ…]…])]."""
+    import posixpath
+    import zipfile
+    import xml.etree.ElementTree as ET
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(_XNS + "si"):
+                shared.append("".join(t.text or "" for t in si.iter(_XNS + "t")))
+        rels = {}
+        if "xl/_rels/workbook.xml.rels" in names:
+            for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels")):
+                t = r.get("Target", "")
+                rels[r.get("Id")] = t.lstrip("/") if t.startswith("/") else posixpath.normpath("xl/" + t)
+        out = []
+        for sh in ET.fromstring(z.read("xl/workbook.xml")).iter(_XNS + "sheet"):
+            part = rels.get(sh.get(_RNS + "id"))
+            if not part or part not in names:
+                continue
+            rows = []
+            for row in ET.fromstring(z.read(part)).iter(_XNS + "row"):
+                cells = []
+                for c in row.iter(_XNS + "c"):
+                    i = _col_index(c.get("r", "")) if c.get("r") else len(cells)
+                    t, v = c.get("t"), c.find(_XNS + "v")
+                    if t == "s" and v is not None:
+                        val = shared[int(v.text)] if v.text and int(v.text) < len(shared) else ""
+                    elif t == "inlineStr":
+                        val = "".join(x.text or "" for x in c.iter(_XNS + "t"))
+                    else:
+                        val = v.text if v is not None and v.text else ""
+                    cells += [""] * (i - len(cells) + 1) if i >= len(cells) else []
+                    cells[i] = val
+                rows.append(cells)
+            out.append((sh.get("name", ""), rows))
+    return out
+
+
+def read_table_file(path):
+    """.xlsx/.xlsm/.csv/.txt -> [(tên_sheet, rows)]. File .xls (Excel 97-2003) báo lỗi rõ ràng."""
+    import csv
+    import os
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".xls":
+        raise ValueError("File .xls (Excel 97-2003) chưa đọc được: mở bằng Excel rồi lưu lại thành .xlsx")
+    if ext in (".xlsx", ".xlsm"):
+        return read_xlsx(path)
+    with open(path, encoding="utf-8-sig", errors="replace", newline="") as fh:
+        text = fh.read()
+    try:
+        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel
+    return [(os.path.splitext(os.path.basename(path))[0], list(csv.reader(text.splitlines(), dialect)))]
+
+
+def _compress(ips):
+    """['192.168.1.1', '…2', '…3', '…9'] -> ['192.168.1.1-3', '192.168.1.9'] (giữ IP liên tiếp thành dải)."""
+    nums = sorted({int(ipaddress.ip_address(ip)) for ip in ips})
+    out, i = [], 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        a, b = ipaddress.ip_address(nums[i]), ipaddress.ip_address(nums[j])
+        if i == j:
+            out.append(str(a))
+        elif str(a).rsplit(".", 1)[0] == str(b).rsplit(".", 1)[0]:
+            out.append(f"{a}-{str(b).rsplit('.', 1)[1]}")
+        else:
+            out.append(f"{a}-{b}")
+        i = j + 1
+    return out
+
+
+def ip_lines_from_tables(sheets, default_name=""):
+    """Lấy IP từ bảng (nhiều sheet). Sheet có cột tiêu đề 'IP' thì chỉ đọc cột đó; không có thì nhận mọi ô
+    trông như IP/dải. Cột 'Dải'/'Nhóm'/'Khu vực' (nếu có) thành tên dải, không có thì dùng default_name.
+    Trả (văn_bản_cho_ô_nhập, số_IP, số_ô_bỏ_qua). IP trùng chỉ lấy lần đầu."""
+    groups, order, seen, skipped = {}, [], set(), 0
+    plan = []
+    for _sheet, rows in sheets:
+        ip_col = name_col = None
+        start = 0
+        for ri, row in enumerate(rows[:20]):                        # tìm hàng tiêu đề trong 20 hàng đầu
+            low = [str(c).strip().lower() for c in row]
+            if any(c in IP_HEADERS for c in low):
+                ip_col = next(i for i, c in enumerate(low) if c in IP_HEADERS)
+                name_col = next((i for i, c in enumerate(low) if c in NAME_HEADERS), None)
+                start = ri + 1
+                break
+        plan.append((rows, ip_col, name_col, start))
+    if any(p[1] is not None for p in plan):
+        # Có sheet mang cột 'IP' (vd file app xuất): bỏ sheet không có cột IP (thống kê theo dải/hãng…),
+        # tránh nạp nhầm cả dải từ ô "Dải".
+        plan = [p for p in plan if p[1] is not None]
+    for rows, ip_col, name_col, start in plan:
+        for row in rows[start:]:
+            cells = [row[ip_col]] if ip_col is not None and ip_col < len(row) else ([] if ip_col is not None else row)
+            name = ""
+            if name_col is not None and name_col < len(row):
+                name = str(row[name_col]).replace("#", " ").strip()
+            for cell in cells:
+                s = str(cell).strip()
+                if not s:
+                    continue
+                if not _IP_LIKE.match(s):
+                    if ip_col is not None:
+                        skipped += 1                                 # ô trong cột IP nhưng không phải IP
+                    continue
+                try:
+                    ips = _expand(re.sub(r"\s+", "", s))
+                except ValueError:
+                    skipped += 1
+                    continue
+                key = name or default_name
+                if key not in groups:
+                    groups[key] = []
+                    order.append(key)
+                for ip in ips:
+                    if ip not in seen:
+                        seen.add(ip)
+                        groups[key].append(ip)
+    lines = []
+    for key in order:
+        for part in _compress(groups[key]):
+            lines.append(f"{part}  # {key}" if key else part)
+    return "\n".join(lines), len(seen), skipped
+
+
 def saved_line(item):
     """{text, name} -> dòng ô nhập."""
     t = item.get("text", "").strip()

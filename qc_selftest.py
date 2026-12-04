@@ -539,3 +539,23 @@ class Runner:
         self.extra_windows.append(win)
         yield 0.4
         self.shot_window = win
+
+    def step_22_nap_ip_excel(self):
+        """Nạp IP từ chính file Excel tổng hợp bước 18 vào ô dải IP tab Ping: đúng 3 IP, giữ tên dải,
+        không nạp nhầm cả dải từ sheet thống kê."""
+        for w in self.extra_windows:                       # cửa sổ "Tra hãng MAC" bước trước đang nằm trên cùng
+            try:
+                w.withdraw()
+            except Exception:
+                pass
+        pu = self.app.ping_ui
+        self.app.nb.select(1)
+        pu["rin"].set_text("")
+        pu["rin"].tick([])
+        n, skipped, err = pu["rin"].import_file(os.path.join(self.out, "tong_hop.xlsx"))
+        expect(not err and n == 3, f"nạp Excel: {n} IP, lỗi {err!r}")
+        text = pu["rin"].typed()
+        expect("# CCTV" in text and "# AV" in text and "127.0.0.24" not in text, "ô dải sau khi nạp: " + text)
+        expect(pu["rin"].v_count.get() == "2 dải, 3 địa chỉ", "dòng đếm: " + pu["rin"].v_count.get())
+        expect(pu["rin"].b_excel.winfo_ismapped(), "không thấy nút Nạp IP từ Excel")
+        yield 0.5

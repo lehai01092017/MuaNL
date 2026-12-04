@@ -18,6 +18,11 @@ Tác giả: Hailm – hai.le@tnnsi.vn
        + Dưới ô hiện "N dải, M địa chỉ"; dải sai hiện chữ đỏ, chỉ rõ dòng nào (vd "Dòng 3: '192.168.1.300' không hợp lệ").
        + "Dải đã lưu" (bên phải ô): tick ô ☐ để quét/ping cùng các dải đó; "Chọn tất cả", "Bỏ chọn";
          "Lưu dải này" lưu các dòng đang gõ (kèm tên); "Xoá" xoá dải đang chọn. Hai tab dùng chung danh sách.
+       + Nút "Nạp IP từ Excel…" (dưới ô Dải IP): chọn file .xlsx/.xlsm/.csv, IP được THÊM vào cuối ô (không xoá dải đang có).
+         File có cột tiêu đề "IP" thì chỉ đọc cột đó; cột "Dải"/"Nhóm"/"Khu vực" (nếu có) thành tên dải "# tên".
+         Không có cột "IP" thì nhận mọi ô ghi IP hoặc dải (192.168.1.10, 10.0.0.0/24, 192.168.1.1-20).
+         IP liên tiếp gộp thành dải (vd 192.168.1.10-20), IP trùng bỏ bớt. Nạp lại được chính file Excel app xuất ra.
+         File .xls (Excel 97-2003): mở bằng Excel rồi "Lưu thành" .xlsx trước.
    - Tài khoản: MỖI DÒNG MỘT TÀI KHOẢN, ngăn user và mật khẩu bằng ":" hoặc dấu cách hoặc "/":
          admin:123456
          admin Abc@2026

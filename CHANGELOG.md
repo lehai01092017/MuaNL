@@ -1,5 +1,12 @@
 # CHANGELOG – QuetCamera
 
+## Chưa phát hành (nhánh feat/nap-ip-excel)
+- **Nạp IP từ Excel**: nút "Nạp IP từ Excel…" dưới ô Dải IP (tab Quét + tab Ping). Đọc .xlsx/.xlsm không cần thư viện
+  ngoài, .csv/.txt; cột "IP" + cột "Dải"/"Nhóm"/"Khu vực" thành tên dải; IP liên tiếp gộp thành dải; file app xuất
+  chỉ lấy sheet có cột IP (không nạp nhầm cả dải từ sheet thống kê). Selftest bước 22.
+- Sửa test giao diện chập chờn: đóng cửa sổ tách bỏ biến Tk ngay trên luồng chính (trước đây có lúc bị dọn trên
+  luồng zoom quang -> "main thread is not in main loop").
+
 ## v2.2 – 04/12/2026
 - **Hãng thiết bị theo MAC**: dữ liệu IEEE MA-L/MA-M/MA-S (54.649 tiền tố, ngày 2026-12-04) trong `data/oui_db.txt.gz`
   (`tools/build_oui.py`, dự phòng Wireshark manuf), tra khớp tiền tố dài nhất (10.000 MAC ≈ 0,02 s);
