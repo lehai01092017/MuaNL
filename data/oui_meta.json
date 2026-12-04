@@ -1,0 +1,11 @@
+{
+ "date": "2026-12-04",
+ "source": "IEEE MA-L (40618); IEEE MA-M (6713); IEEE MA-S (7321)",
+ "rows": 54649,
+ "by_bits": {
+  "24": 40615,
+  "28": 6713,
+  "36": 7321
+ },
+ "sha256": "4d8e4431c6b5a1687e792119f87ec827aeb1a6df1deedd2dbca66c6782fec04d"
+}
