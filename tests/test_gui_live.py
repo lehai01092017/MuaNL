@@ -409,7 +409,7 @@ def run_child(phase, ips):
     import subprocess
     import sys
     root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    env = dict(os.environ, QC_FAKE_MONITORS="0,0,1920,1080;1920,0,1920,1080", PYTHONIOENCODING="utf-8")
+    env = dict(os.environ, QC_FAKE_MONITORS="0,0,960,1080;960,0,960,1080", PYTHONIOENCODING="utf-8")
     r = subprocess.run([sys.executable, "-c", CHILD, root_dir, phase, json.dumps(ips)], capture_output=True,
                        text=True, encoding="utf-8", env=env, timeout=120)
     line = next((ln for ln in r.stdout.splitlines() if ln.startswith("RESULT=")), None)
