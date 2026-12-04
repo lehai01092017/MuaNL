@@ -95,6 +95,7 @@ BRANDS = [
     ("Poly", G_AV, r"polycom|\bpoly\b|plantronics"),
     ("Logitech", G_AV, r"logitech"),
     ("Panasonic", G_AV, r"panasonic"),
+    ("Kramer", G_AV, r"\bkramer\b"),
     # --- PC / điện thoại / module ---
     ("Intel", G_PC, r"\bintel\b"),
     ("Realtek", G_PC, r"realtek"),
@@ -105,6 +106,10 @@ BRANDS = [
     ("Vivo", G_PC, r"vivo mobile"),
     ("Espressif", G_PC, r"espressif"),
     ("Raspberry Pi", G_PC, r"raspberry"),
+    ("ASUS", G_PC, r"asustek"),
+    ("Gigabyte", G_PC, r"giga-byte"),
+    ("Shuttle", G_PC, r"\bshuttle\b"),
+    ("MSI", G_PC, r"micro-star"),
 ]
 _COMPILED = [(n, g, re.compile(rx, re.I)) for n, g, rx in BRANDS]
 
@@ -228,3 +233,46 @@ def guess_device(mac_info=None, onvif=None, ports=None, hostname=""):
     if hn:
         return "PC", "Thấp", f"tên máy {hostname}"
     return "Không rõ", "Thấp", " + ".join(why) or "không có MAC"
+
+
+# ---------------------------------------------------------------- gắn cột hãng/loại cho một dòng kết quả
+MAC_COLUMNS = ["Hãng (MAC)", "Loại (đoán)", "Tin cậy", "Căn cứ", "Nguồn MAC"]
+
+
+def annotate(row, lookup=None):
+    """Thêm Hãng (MAC), Loại (đoán), Tin cậy, Căn cứ vào một dòng (tab Quét hoặc Ping). Dùng:
+    MAC, Trạng thái (OK = ONVIF đăng nhập được), Hãng/Model (ONVIF), _ports (cổng mở nếu có dò), Tên máy."""
+    mac = row.get("MAC", "")
+    info = mac_brand(mac, lookup) if mac else {"brand": "", "group": "", "kind": "invalid"}
+    st = str(row.get("Trạng thái", ""))
+    onvif = None
+    if st.startswith("OK") or row.get("Hãng"):
+        onvif = {"ok": st.startswith("OK"), "maker": row.get("Hãng", ""), "model": row.get("Model", "")}
+    ports = row.get("_ports") or []
+    kind, conf, why = guess_device(info, onvif, ports, row.get("Tên máy", ""))
+    row["Hãng (MAC)"] = info.get("brand", "")
+    row["_mac_org"], row["_mac_prefix"] = info.get("org", ""), info.get("prefix", "")
+    row["Loại (đoán)"], row["Tin cậy"], row["Căn cứ"] = kind, conf, why
+    if mac and not row.get("Nguồn MAC"):
+        row["Nguồn MAC"] = "ARP máy"
+    return row
+
+
+def by_brand_rows(cam_rows, ping_rows, rmap=None):
+    """Sheet Theo_hang: Dải × Hãng (MAC) -> số thiết bị, số online, số camera ONVIF OK."""
+    rmap = rmap or {}
+    cam = {r["IP"]: r for r in cam_rows}
+    ping = {r["IP"]: r for r in ping_rows}
+    agg = {}
+    for ip in set(cam) | set(ping):
+        c, p = cam.get(ip, {}), ping.get(ip, {})
+        if p and p.get("Trạng thái") != "Online" and not c:
+            continue                                   # IP không có thiết bị
+        dai = c.get("Dải") or p.get("Dải") or rmap.get(ip, "")
+        brand = c.get("Hãng (MAC)") or p.get("Hãng (MAC)") or "(không có MAC / không rõ)"
+        a = agg.setdefault((dai, brand), {"Dải": dai, "Hãng (MAC)": brand, "Số thiết bị": 0, "Online (ping)": 0,
+                                          "Camera ONVIF OK": 0})
+        a["Số thiết bị"] += 1
+        a["Online (ping)"] += 1 if p.get("Trạng thái") == "Online" else 0
+        a["Camera ONVIF OK"] += 1 if str(c.get("Trạng thái", "")).startswith("OK") else 0
+    return sorted(agg.values(), key=lambda r: (r["Dải"], -r["Số thiết bị"], r["Hãng (MAC)"]))

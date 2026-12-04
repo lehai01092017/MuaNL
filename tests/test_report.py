@@ -72,7 +72,7 @@ def test_summary_sheets_merge_count_no_password():
     sheets = R.summary_sheets(cam, ping, groups, ["STT", "IP", "Dải", "Hãng", "Trạng thái", "Tài khoản"],
                               ["STT", "IP", "Dải", "Trạng thái"], "1.11")
     names = [s[0] for s in sheets]
-    assert names == ["Tong_hop", "Camera_ONVIF", "Ping_IP", "Theo_dai", "Thong_tin"]
+    assert names == ["Tong_hop", "Camera_ONVIF", "Ping_IP", "Theo_dai", "Theo_hang", "Thong_tin"]
     tong = sheets[0][2]
     assert [r["IP"] for r in tong] == ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.1.1", "10.0.1.2"]
     r1 = tong[0]
@@ -81,9 +81,14 @@ def test_summary_sheets_merge_count_no_password():
     assert by["CCTV"] == {"Dải": "CCTV", "Số địa chỉ": 3, "Online (ping)": 1, "Camera ONVIF OK": 1,
                           "Sai tài khoản": 1, "Không có ONVIF": 0}
     assert by["AV"]["Không có ONVIF"] == 1 and by["AV"]["Online (ping)"] == 1
+    hang = {(r["Dải"], r["Hãng (MAC)"]): r for r in sheets[4][2]}
+    assert hang[("CCTV", "(không có MAC / không rõ)")]["Số thiết bị"] == 2       # .1 (OK) + .2; .3 offline bỏ qua
+    assert hang[("CCTV", "(không có MAC / không rõ)")]["Camera ONVIF OK"] == 1
+    assert any(r["Mục"] == "Ngày dữ liệu hãng MAC (IEEE)" and r["Giá trị"] for r in sheets[5][2])
     assert all("_cred" not in r for _, _, rows in sheets for r in rows)
     empty = R.summary_sheets([], [], [], ["STT", "IP"], ["STT", "IP"])
     assert empty[1][2] == [{"IP": R.NO_DATA}] and empty[2][2] == [{"IP": R.NO_DATA}]
+    assert empty[4][2] == [{"Dải": R.NO_DATA}]
 
 
 def test_cli_two_named_ranges_ping_and_onvif(tmp_path):
@@ -102,10 +107,15 @@ def test_cli_two_named_ranges_ping_and_onvif(tmp_path):
                             "--out", out], capture_output=True, text=True, encoding="utf-8", env=env, timeout=180)
         assert r.returncode == 0, r.stdout + r.stderr
         wb = openpyxl.load_workbook(out)
-        assert wb.sheetnames == ["Tong_hop", "Camera_ONVIF", "Ping_IP", "Theo_dai", "Thong_tin"]
-        tong = {row[2]: row for row in wb["Tong_hop"].iter_rows(min_row=2, values_only=True)}
-        assert tong["127.0.0.61"][1] == "CCTV" and tong["127.0.0.71"][1] == "AV"
-        assert tong["127.0.0.61"][14] == "OK" and tong["127.0.0.71"][14] == "OK"
+        assert wb.sheetnames == ["Tong_hop", "Camera_ONVIF", "Ping_IP", "Theo_dai", "Theo_hang", "Thong_tin"]
+        head = [c.value for c in wb["Tong_hop"][1]]
+        col = {h: i for i, h in enumerate(head)}
+        tong = {row[col["IP"]]: row for row in wb["Tong_hop"].iter_rows(min_row=2, values_only=True)}
+        assert tong["127.0.0.61"][col["Dải"]] == "CCTV" and tong["127.0.0.71"][col["Dải"]] == "AV"
+        assert tong["127.0.0.61"][col["Trạng thái ONVIF"]] == "OK" and tong["127.0.0.71"][col["Trạng thái ONVIF"]] == "OK"
+        assert tong["127.0.0.61"][col["Loại (đoán)"]] == "Camera" and tong["127.0.0.61"][col["Tin cậy"]] == "Cao"
+        hang = list(wb["Theo_hang"].iter_rows(min_row=2, values_only=True))
+        assert sum(r[3] for r in hang) == 3 and sum(r[5] for r in hang) == 2      # 127.0.0.62 cũng trả lời ping (loopback)
         by = {row[1]: row for row in wb["Theo_dai"].iter_rows(min_row=2, values_only=True)}
         assert by["CCTV"][2] == 2 and by["CCTV"][4] == 1 and by["AV"][4] == 1
         with zipfile.ZipFile(out) as z:

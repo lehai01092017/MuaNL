@@ -100,8 +100,10 @@ def migrate_history(cfg):
 
 
 # ---------------------------------------------------------------- Excel tổng hợp
-SUM_COLUMNS = ["STT", "Dải", "IP", "MAC", "Tên máy", "Trạng thái ping", "Phản hồi (ms)", "Mất (%)", "Hãng", "Model",
-               "Firmware", "Serial", "Cổng ONVIF", "Tài khoản", "Trạng thái ONVIF"]
+SUM_COLUMNS = ["STT", "Dải", "IP", "MAC", "Hãng (MAC)", "Loại (đoán)", "Tin cậy", "Căn cứ", "Nguồn MAC", "Tên máy",
+               "Trạng thái ping", "Phản hồi (ms)", "Mất (%)", "Hãng", "Model", "Firmware", "Serial", "Cổng ONVIF",
+               "Tài khoản", "Trạng thái ONVIF"]
+BY_BRAND_COLUMNS = ["STT", "Dải", "Hãng (MAC)", "Số thiết bị", "Online (ping)", "Camera ONVIF OK"]
 BY_RANGE_COLUMNS = ["STT", "Dải", "Số địa chỉ", "Online (ping)", "Camera ONVIF OK", "Sai tài khoản", "Không có ONVIF"]
 INFO_COLUMNS = ["STT", "Mục", "Giá trị"]
 NO_DATA = "Chưa có dữ liệu"
@@ -119,7 +121,7 @@ def _empty(cols):
 
 
 def summary_sheets(cam_rows, ping_rows, groups, cam_columns, ping_columns, version="", scanned_at=None):
-    """5 sheet: Tong_hop, Camera_ONVIF, Ping_IP, Theo_dai, Thong_tin -> [(tên, cột, dòng)].
+    """6 sheet: Tong_hop, Camera_ONVIF, Ping_IP, Theo_dai, Theo_hang, Thong_tin -> [(tên, cột, dòng)].
     Không bao giờ ghi mật khẩu (chỉ cột 'Tài khoản' = tên user)."""
     rmap = ip_map(groups)
     cam = {r["IP"]: r for r in cam_rows}
@@ -128,8 +130,12 @@ def summary_sheets(cam_rows, ping_rows, groups, cam_columns, ping_columns, versi
     tong = []
     for ip in ips:
         c, p = cam.get(ip, {}), ping.get(ip, {})
+        src = c if c.get("Hãng (MAC)") or c.get("MAC") else p
         tong.append({"Dải": c.get("Dải") or p.get("Dải") or rmap.get(ip, ""), "IP": ip,
                      "MAC": c.get("MAC") or p.get("MAC", ""), "Tên máy": p.get("Tên máy", ""),
+                     "Hãng (MAC)": src.get("Hãng (MAC)", ""), "Loại (đoán)": c.get("Loại (đoán)") or p.get("Loại (đoán)", ""),
+                     "Tin cậy": c.get("Tin cậy") or p.get("Tin cậy", ""), "Căn cứ": c.get("Căn cứ") or p.get("Căn cứ", ""),
+                     "Nguồn MAC": src.get("Nguồn MAC", ""),
                      "Trạng thái ping": p.get("Trạng thái", ""), "Phản hồi (ms)": p.get("Phản hồi (ms)", ""),
                      "Mất (%)": p.get("Mất (%)", ""), "Hãng": c.get("Hãng", ""), "Model": c.get("Model", ""),
                      "Firmware": c.get("Firmware", ""), "Serial": c.get("Serial", ""),
@@ -146,11 +152,19 @@ def summary_sheets(cam_rows, ping_rows, groups, cam_columns, ping_columns, versi
                    "Camera ONVIF OK": sum(1 for r in cr if str(r.get("Trạng thái", "")).startswith("OK")),
                    "Sai tài khoản": sum(1 for r in cr if str(r.get("Trạng thái", "")).startswith("Sai")),
                    "Không có ONVIF": sum(1 for r in cr if "không thấy ONVIF" in str(r.get("Trạng thái", "")))})
+    from qc_brands import by_brand_rows
+    brand_rows = by_brand_rows(cam_rows, ping_rows, rmap)
+    try:
+        import qc_oui
+        oui_date = qc_oui.db().date
+    except Exception:
+        oui_date = ""
     when = scanned_at or dt.datetime.now()
     info = [{"Mục": "Thời điểm xuất", "Giá trị": when.strftime("%d/%m/%Y %H:%M")},
             {"Mục": "Máy quét", "Giá trị": platform.node()},
             {"Mục": "Phiên bản QuetCamera", "Giá trị": version},
-            {"Mục": "Số camera ONVIF / số IP ping", "Giá trị": f"{len(cam_rows)} / {len(ping_rows)}"}]
+            {"Mục": "Số camera ONVIF / số IP ping", "Giá trị": f"{len(cam_rows)} / {len(ping_rows)}"},
+            {"Mục": "Ngày dữ liệu hãng MAC (IEEE)", "Giá trị": oui_date}]
     info += [{"Mục": f"Dải {i + 1}", "Giá trị": f"{n} ({len(ips_)} địa chỉ)"} for i, (n, ips_) in enumerate(groups)]
     clean = lambda rows: [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]   # noqa: E731
     cam_sorted = sorted(clean(cam_rows), key=lambda r: _ipkey(r["IP"]))
@@ -159,6 +173,7 @@ def summary_sheets(cam_rows, ping_rows, groups, cam_columns, ping_columns, versi
             ("Camera_ONVIF", cam_columns, cam_sorted or _empty(cam_columns)),
             ("Ping_IP", ping_columns, ping_sorted or _empty(ping_columns)),
             ("Theo_dai", BY_RANGE_COLUMNS, by or _empty(BY_RANGE_COLUMNS)),
+            ("Theo_hang", BY_BRAND_COLUMNS, brand_rows or _empty(BY_BRAND_COLUMNS)),
             ("Thong_tin", INFO_COLUMNS, info)]
 
 

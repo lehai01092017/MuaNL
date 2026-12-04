@@ -42,10 +42,39 @@ UPDATE_URL = os.environ.get(
     "https://raw.githubusercontent.com/lehai01092017/MuaNL/quet-camera-exe/version.json")
 
 DEFAULT_PORTS = "80,8000,8080,8899,2020"
-CAM_COLUMNS = ["STT", "IP", "Dải", "MAC", "Hãng", "Model", "Firmware", "Serial", "Hardware ID",
-               "Cổng ONVIF", "Tài khoản", "Trạng thái"]
+CAM_COLUMNS = ["STT", "IP", "Dải", "MAC", "Hãng (MAC)", "Loại (đoán)", "Tin cậy", "Hãng", "Model", "Firmware", "Serial",
+               "Hardware ID", "Cổng ONVIF", "Tài khoản", "Trạng thái", "Căn cứ", "Nguồn MAC"]
 PING_COLUMNS = ["STT", "IP", "Dải", "Trạng thái", "Phản hồi (ms)", "TB (ms)", "Mất (%)", "Gửi/Nhận", "TTL", "MAC",
-                "Tên máy", "Đổi trạng thái"]
+                "Hãng (MAC)", "Loại (đoán)", "Tin cậy", "Tên máy", "Đổi trạng thái", "Căn cứ", "Nguồn MAC"]
+HIDDEN_COLUMNS = ["Căn cứ", "Nguồn MAC"]           # cột ẩn được (mặc định ẩn)
+EXTRA_ARP = {}       # {ip: MAC} dán từ bảng ARP/MAC của switch – điền MAC cho IP khác lớp mạng
+
+
+def fill_mac(r, arp=None):
+    """Điền MAC còn trống: ARP của máy rồi tới bảng switch đã dán; ghi 'Nguồn MAC'."""
+    if r.get("MAC"):
+        return r
+    if arp and r["IP"] in arp:
+        r["MAC"], r["Nguồn MAC"] = arp[r["IP"]], "ARP máy"
+    elif r["IP"] in EXTRA_ARP:
+        r["MAC"], r["Nguồn MAC"] = EXTRA_ARP[r["IP"]], "Bảng switch"
+    return r
+
+
+def annotate(r):
+    import qc_brands
+    return qc_brands.annotate(r)
+
+
+def probe_ports(rows, workers=64, timeout=0.4):
+    """Dò cổng (tuỳ chọn) để đoán loại: chỉ kết nối TCP rồi đóng, không gửi dữ liệu."""
+    from qc_brands import SCAN_PORTS
+    todo = [r for r in rows if "_ports" not in r]
+    if not todo:
+        return
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for r, ports in zip(todo, ex.map(lambda r: open_ports(r["IP"], SCAN_PORTS, timeout), todo)):
+            r["_ports"] = ports
 # Biểu tượng quả cầu 16x16 (PNG) trước mỗi IP
 GLOBE_PNG = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAACq0lEQVR4XqWTO2hUQRSG/5m59+7du5vdZLOJ2UfQ+ExERESiQQsLRS1ECxPT2ghaKDZiJ3YiiNhEsLH20dhZW4tEiBgTEk1Mso/cvftIsnfvY2ZkVg2xEdEDUwzzfwfmP/8BttaoZFuv+buLKXX+pCGbj3clxT0icOV9T186fs2MaGchgl1SSlBmzLle+KZorz/Bs8Orm1rgZ4Of8Labk5dT6dSj3t5UplCuIvC9dn8BDbm+FGq1eqFSrtwqPT70/BdD8EIyjBGeuz11KZ5MvzSpD7fphtGoRpMxg6xWW4hZmqw1fBGLRTVXGNio26PLDw68UiwBJMne+ZRiYNOE0u5jQ11iabXJsmkL6U4T7z/bODLYg7eTRezOxfmH+XXKOa+EMhxcuT/kUIDIVktc37enP31+JMOHBrpYsxUiEdPR8kIEgUQsqkEIgYFckl08keFKqxjFUlx9p0cNdmGoPyr7+2Kk6YbwA45MtwVKVX+gO2EgojNUGx5yvVGyL2tKxShW69B5IqLT7bazRmrVkHqBRBhKLBTX4TQ8eAHH7NIa/FCg5DQBSOqFlChGsVqHclkITC/UAe5DSAKfC3z8Um1D6huTsxW4HsdiaQOligvJ9DajWLoSsEbAsXD8UF6OndopTg/nYEUYzo3kcXR/D5JxA5dO7mh7oswcPzMgRg7mpWIUS/H0SOD6/PXMSosU7Ka0TA2GzlByXAgh1ZDgrPltX1LJCIq2K+dKHtlo8deK1ZTCND9NTM8s3piZY93De5PcMjVWWw/Q02lC1wnUVJSh88t1PvV1gwnObcuiEzVI8ldB6koYsuy4Iha3NJcbaDj2aPHhjyBRlUIVS5WsWrk47ocoZPI5JaTfbI+0OCFLjqS9mawWcFKol4vjbVjFf4zw/16m3+sf1vk78d+KOQtvMmYAAAAASUVORK5CYII="
 
@@ -233,7 +262,7 @@ def scan_one(ip, ports, creds, timeout):
     if not alive and not op:
         return None
     web_port = 80 if 80 in op else (op[0] if op else 80)
-    row = {"IP": ip, "Trạng thái": "Có thiết bị, không thấy ONVIF",
+    row = {"IP": ip, "Trạng thái": "Có thiết bị, không thấy ONVIF", "_ports": list(op),
            "_web": f"http://{ip}" + ("" if web_port == 80 else f":{web_port}")}
     creds = creds or [("", "")]
     for p in op:
@@ -248,6 +277,8 @@ def scan_one(ip, ports, creds, timeout):
             except Exception:
                 break  # cổng này không phải ONVIF -> thử cổng khác
             row.update({k: v for k, v in info.items() if v})
+            if info.get("MAC"):
+                row["Nguồn MAC"] = "ONVIF"
             row["Cổng ONVIF"] = p
             row["Tài khoản"] = cred_label(creds, i)
             row["_cred"] = (user, pw)
@@ -290,8 +321,8 @@ def scan(ips, ports, creds, timeout=4.0, workers=64, on_result=None, on_progress
                            on_result, on_progress, stop)
     arp = arp_table()
     for r in results:
-        if not r.get("MAC") and r["IP"] in arp:
-            r["MAC"] = arp[r["IP"]]
+        fill_mac(r, arp)
+        annotate(r)
     results.sort(key=lambda r: ip_key(r["IP"]))
     return results
 
@@ -299,9 +330,10 @@ def scan(ips, ports, creds, timeout=4.0, workers=64, on_result=None, on_progress
 class PingMonitor:
     """Ping nhiều vòng, cộng dồn thống kê cho từng IP (dùng cho ping 1 lần và ping liên tục)."""
 
-    def __init__(self, resolve_names=False):
+    def __init__(self, resolve_names=False, probe=False):
         self.state = {}
         self.resolve_names = resolve_names
+        self.probe = probe          # dò cổng để đoán loại (chỉ IP online, chỉ khi người dùng tick)
 
     def round(self, ips, timeout_ms=1000, workers=64, on_progress=None, stop=None):
         results = run_parallel(ips, lambda ip: (ip, ping_detail(ip, timeout_ms)), workers,
@@ -332,17 +364,21 @@ class PingMonitor:
             s["Mất (%)"] = round(100 * (s["_sent"] - s["_recv"]) / s["_sent"])
             s["TB (ms)"] = round(s["_sum"] / s["_n"], 1) if s["_n"] else ""
         online = [s for s in self.state.values() if s.get("Trạng thái") == "Online"]
-        need_mac = [s for s in online if not s.get("MAC")]
+        need_mac = [s for s in self.state.values() if not s.get("MAC") and (s in online or s["IP"] in EXTRA_ARP)]
         if need_mac:
-            arp = arp_table()
+            arp = arp_table() if any(s in online for s in need_mac) else {}
             for s in need_mac:
-                if s["IP"] in arp:
-                    s["MAC"] = arp[s["IP"]]
+                fill_mac(s, arp)
+        if self.probe:
+            probe_ports(online)
         if self.resolve_names:
             need = [s for s in online if "Tên máy" not in s]
             with ThreadPoolExecutor(max_workers=32) as ex:
                 for s, name in zip(need, ex.map(lambda s: hostname(s["IP"]), need)):
                     s["Tên máy"] = name
+        for s in self.state.values():
+            if s.get("_ever") or s.get("MAC"):
+                annotate(s)
         rows = sorted((dict(s) for s in self.state.values()), key=lambda r: ip_key(r["IP"]))
         return rows, went_off, came_on
 
@@ -499,31 +535,142 @@ def run_gui(selftest_dir=None):
     saved_ranges = SavedRanges(R.migrate_history(cfg), lambda items: save_settings({"saved_ranges": items}))
     ALL_RANGES = "Tất cả dải"
 
+    ALL = "Tất cả"
+
     def range_filter_bar(parent, hint, table, extra=None):
-        """Dòng gợi ý + bộ lọc theo Dải (combobox) phía trên bảng."""
+        """Dòng gợi ý + bộ lọc theo Dải, Hãng (MAC), Loại (đoán) + ô hiện cột Căn cứ/Nguồn MAC + nút dán bảng ARP."""
         f = ttk.Frame(parent)
-        f.pack(fill="x", pady=(8, 4))
+        f.pack(fill="x", pady=(8, 0))
         ttk.Label(f, text=hint, foreground="#555").pack(side="left")
-        v = tk.StringVar(value=ALL_RANGES)
-        cb = ttk.Combobox(f, textvariable=v, width=22, state="readonly", values=[ALL_RANGES])
-        cb.pack(side="right")
-        ttk.Label(f, text="Lọc theo dải:").pack(side="right", padx=(12, 4))
+        f2 = ttk.Frame(parent)
+        f2.pack(fill="x", pady=(2, 4))
+        vs, cbs = {}, {}
+        for col, lbl, w in (("Dải", "Dải:", 18), ("Hãng (MAC)", "Hãng (MAC):", 18), ("Loại (đoán)", "Loại:", 18)):
+            ttk.Label(f2, text=lbl).pack(side="left", padx=(0 if col == "Dải" else 10, 4))
+            vs[col] = tk.StringVar(value=ALL_RANGES if col == "Dải" else ALL)
+            cbs[col] = ttk.Combobox(f2, textvariable=vs[col], width=w, state="readonly",
+                                    values=[ALL_RANGES if col == "Dải" else ALL])
+            cbs[col].pack(side="left")
+        v_cols = tk.BooleanVar(value=False)
+
+        def show_cols():
+            table.set_hidden([] if v_cols.get() else HIDDEN_COLUMNS)
+        ttk.Checkbutton(f2, text="Hiện cột Căn cứ / Nguồn MAC", variable=v_cols, command=show_cols).pack(side="left", padx=10)
+        show_cols()
+        ttk.Button(f2, text="📋 Dán bảng ARP/MAC từ switch", command=lambda: arp_dialog(table)).pack(side="right")
         if extra:
-            extra(f)
+            extra(f2)
 
         def apply(*_):
-            sel = v.get()
+            sel = {c: v.get() for c, v in vs.items()}
             base = getattr(table, "base_filter", None)
-            table.filter = lambda r: (sel == ALL_RANGES or r.get("Dải") == sel) and (base is None or base(r))
+            table.filter = lambda r: all(val in (ALL, ALL_RANGES) or r.get(c) == val for c, val in sel.items()) \
+                and (base is None or base(r))
             table.render()
-        cb.bind("<<ComboboxSelected>>", apply)
+        for cb in cbs.values():
+            cb.bind("<<ComboboxSelected>>", apply)
 
         def set_names(names):
-            cb.configure(values=[ALL_RANGES] + list(names))
-            if v.get() not in cb["values"]:
-                v.set(ALL_RANGES)
+            cbs["Dải"].configure(values=[ALL_RANGES] + list(names))
+            if vs["Dải"].get() not in cbs["Dải"]["values"]:
+                vs["Dải"].set(ALL_RANGES)
             apply()
+
+        def refresh_values():
+            for col in ("Hãng (MAC)", "Loại (đoán)"):
+                vals = sorted({r.get(col) for r in table.rows if r.get(col)})
+                cbs[col].configure(values=[ALL] + vals)
+                if vs[col].get() not in cbs[col]["values"]:
+                    vs[col].set(ALL)
+        table.refresh_filters = refresh_values
+        table.filter_vars = vs
         return set_names, apply
+
+    def mac_menu(r, e):
+        """Chuột phải một dòng: Sao chép MAC, Tra hãng MAC."""
+        m = tk.Menu(root, tearoff=0)
+        mac = r.get("MAC", "")
+        m.add_command(label="Sao chép MAC", state="normal" if mac else "disabled",
+                      command=lambda: (root.clipboard_clear(), root.clipboard_append(mac)))
+        m.add_command(label="Tra hãng MAC", state="normal" if mac else "disabled", command=lambda: mac_info_box(mac))
+        m.tk_popup(e.x_root, e.y_root)
+
+    def mac_info_text(mac):
+        import qc_oui
+        import qc_brands
+        info = qc_brands.mac_brand(mac)
+        db = qc_oui.db()
+        lines = [f"MAC: {qc_oui.pretty(mac)}"]
+        if info["kind"] != "normal":
+            lines.append(qc_oui.KIND_LABEL.get(info["kind"], "MAC không hợp lệ"))
+        elif info["org"]:
+            lines += [f"Tiền tố: {info['prefix']}", f"Tổ chức (IEEE): {info['org']}",
+                      f"Tên gọn: {info['brand']}", f"Nhóm: {info['group'] or '(chưa phân nhóm)'}"]
+        else:
+            lines.append("Không có trong dữ liệu IEEE")
+        lines.append(f"Ngày dữ liệu: {db.date or '(không có)'} – {len(db):,} tiền tố".replace(",", "."))
+        return "\n".join(lines)
+
+    def mac_info_box(mac=None):
+        if mac is None:
+            from tkinter import simpledialog
+            mac = simpledialog.askstring("Tra hãng MAC", "Nhập MAC (aa:bb:cc:dd:ee:ff, aabb.ccdd.eeff…):", parent=root)
+            if not mac:
+                return
+        messagebox.showinfo("Tra hãng MAC", mac_info_text(mac))
+
+    def apply_arp(pairs, table=None):
+        """Điền MAC từ bảng switch cho mọi bảng kết quả, gắn lại hãng/loại."""
+        EXTRA_ARP.update(pairs)
+        n = 0
+        for t in (cam, pt):
+            for r in t.rows:
+                if not r.get("MAC") and r["IP"] in pairs:
+                    r["MAC"], r["Nguồn MAC"] = pairs[r["IP"]], "Bảng switch"
+                    n += 1
+                    annotate(r)
+            t.refresh_filters()
+            t.render()
+        return n
+
+    def arp_dialog(table, text=None):
+        """Hộp 'Dán bảng ARP/MAC từ switch': dán kết quả show arp / show ip arp / arp -a, hoặc mở file .txt/.csv.
+        Không đăng nhập switch, không lưu mật khẩu."""
+        import qc_oui
+        win = tk.Toplevel(root)
+        win.title("Dán bảng ARP/MAC từ switch")
+        win.transient(root)
+        win.geometry("720x480")
+        ttk.Label(win, text="Dán kết quả 'show arp' / 'show ip arp' (Cisco, Hirschmann MTS, DrayTek), 'arp -a' của Windows,\n"
+                            "hoặc mở file .txt/.csv có cột IP và MAC. MAC ở dạng aabb.ccdd.eeff, aa-bb-…, aa:bb:… đều được.",
+                  justify="left").pack(anchor="w", padx=8, pady=6)
+        box = tk.Text(win, font=("Consolas", 9), wrap="none")
+        box.pack(fill="both", expand=True, padx=8)
+        if text:
+            box.insert("1.0", text)
+        v = tk.StringVar(value="")
+        ttk.Label(win, textvariable=v, foreground="#1F4E78").pack(anchor="w", padx=8)
+        bf = ttk.Frame(win)
+        bf.pack(fill="x", padx=8, pady=6)
+
+        def open_file():
+            fp = filedialog.askopenfilename(parent=win, filetypes=[("Văn bản / CSV", "*.txt *.csv *.log"), ("Tất cả", "*.*")])
+            if fp:
+                with open(fp, encoding="utf-8-sig", errors="replace") as fh:
+                    box.delete("1.0", "end")
+                    box.insert("1.0", fh.read())
+
+        def do_apply():
+            pairs, skipped = qc_oui.parse_arp_text(box.get("1.0", "end"))
+            n = apply_arp(pairs)
+            v.set(f"Đọc được {len(pairs)} cặp IP–MAC, bỏ qua {skipped} dòng không hiểu. Đã điền MAC cho {n} dòng.")
+            win.result = (len(pairs), skipped, n)
+        ttk.Button(bf, text="Mở file…", command=open_file).pack(side="left")
+        ttk.Button(bf, text="✔ Áp dụng", command=do_apply).pack(side="left", padx=6)
+        ttk.Button(bf, text="Đóng", command=win.destroy).pack(side="right")
+        win.do_apply = do_apply
+        win.box = box
+        return win
 
     def ask_range_groups(rin):
         try:
@@ -542,6 +689,10 @@ def run_gui(selftest_dir=None):
     v_upd = tk.StringVar(value=f"Phiên bản {APP_VERSION}")
     b_about = ttk.Button(header, text="ⓘ Giới thiệu")
     b_about.pack(side="right", padx=(4, 0))
+    mb_help = ttk.Menubutton(header, text="Trợ giúp")
+    mb_help.pack(side="right", padx=(4, 0))
+    help_menu = tk.Menu(mb_help, tearoff=0)
+    mb_help["menu"] = help_menu
     b_upd = ttk.Button(header, text="⟳ Kiểm tra cập nhật")
     b_upd.pack(side="right")
     b_sum = ttk.Button(header, text="📊 Xuất Excel tổng hợp")
@@ -585,7 +736,9 @@ def run_gui(selftest_dir=None):
     filter_box1.pack(fill="x")
     cam = SortTable(t1, CAM_COLUMNS, globe=globe, widths={"IP": 150, "Dải": 110, "MAC": 140, "Hãng": 100, "Model": 140, "Firmware": 160,
                                       "Serial": 180, "Hardware ID": 100, "Cổng ONVIF": 80,
-                                      "Tài khoản": 140, "Trạng thái": 240})
+                                      "Tài khoản": 140, "Trạng thái": 240, "Hãng (MAC)": 110, "Loại (đoán)": 120,
+                                      "Tin cậy": 75, "Căn cứ": 220, "Nguồn MAC": 90})
+    cam.on_menu = mac_menu
     cam_set_ranges, _ = range_filter_bar(
         filter_box1, "Bấm vào IP (quả cầu) để mở web. Bấm tiêu đề cột để sắp xếp (bấm thêm cột = sắp nhiều cột).", cam)
     bar1 = ttk.Progressbar(t1, mode="determinate")
@@ -650,6 +803,7 @@ def run_gui(selftest_dir=None):
     v_ptimeout = tk.StringVar(value=str(cfg.get("ping_timeout", 1000)))
     v_online = tk.BooleanVar(value=cfg.get("ping_only_seen", True))
     v_names = tk.BooleanVar(value=cfg.get("ping_names", False))
+    v_probe = tk.BooleanVar(value=cfg.get("ping_probe", False))
     v_loop = tk.BooleanVar(value=cfg.get("ping_loop", False))
     v_interval = tk.StringVar(value=str(cfg.get("ping_interval", 5)))
     v_beep = tk.BooleanVar(value=cfg.get("ping_beep", True))
@@ -670,6 +824,7 @@ def run_gui(selftest_dir=None):
     ttk.Checkbutton(opt, text="Kêu bíp khi có IP mất kết nối", variable=v_beep).grid(row=2, column=0, columnspan=2, sticky="w")
     ttk.Checkbutton(opt, text="Ẩn IP chưa từng online", variable=v_online).grid(row=0, column=2, sticky="w", padx=(16, 0))
     ttk.Checkbutton(opt, text="Tra tên máy (chậm hơn)", variable=v_names).grid(row=1, column=2, sticky="w", padx=(16, 0), pady=(4, 0))
+    ttk.Checkbutton(opt, text="Dò cổng để đoán loại thiết bị", variable=v_probe).grid(row=2, column=2, sticky="w", padx=(16, 0))
     btns2 = ttk.Frame(top2)
     btns2.grid(row=0, column=3, rowspan=3, sticky="n", padx=(16, 0))
     p_go = ttk.Button(btns2, text="▶ Ping")
@@ -682,8 +837,10 @@ def run_gui(selftest_dir=None):
     filter_box2.pack(fill="x")
     pt = SortTable(t2, PING_COLUMNS, globe=globe, widths={"IP": 150, "Dải": 110, "Trạng thái": 80, "Phản hồi (ms)": 100, "TB (ms)": 70,
                                       "Mất (%)": 65, "Gửi/Nhận": 80, "TTL": 50, "MAC": 140,
-                                      "Tên máy": 200, "Đổi trạng thái": 170},
+                                      "Tên máy": 200, "Đổi trạng thái": 170, "Hãng (MAC)": 110,
+                                      "Loại (đoán)": 120, "Tin cậy": 75, "Căn cứ": 220, "Nguồn MAC": 90},
                    row_tag=lambda r: "on" if r.get("Trạng thái") == "Online" else ("off" if r.get("_ever") else ""))
+    pt.on_menu = mac_menu
     pt.base_filter = lambda r: (not v_online.get()) or r.get("_ever")
     pt.filter = pt.base_filter
     ping_set_ranges, ping_apply = range_filter_bar(
@@ -713,11 +870,11 @@ def run_gui(selftest_dir=None):
         p_go["state"], p_stop["state"], p_save["state"] = "disabled", "normal", "disabled"
         stop = threading.Event()
         st2["stop"] = stop
-        loop, names = v_loop.get(), v_names.get()
+        loop, names, probe = v_loop.get(), v_names.get(), v_probe.get()
 
         def work():
             try:
-                mon = PingMonitor(names)
+                mon = PingMonitor(names, probe)
                 n = 0
                 while True:
                     n += 1
@@ -794,6 +951,8 @@ def run_gui(selftest_dir=None):
     app.ping_ui = {"rin": rin2, "start": ping_start, "table": pt, "state": st2, "timeout": v_ptimeout,
                    "only_seen": v_online}
     app.export_summary = export_summary
+    app.arp_dialog, app.apply_arp, app.mac_info_text = arp_dialog, apply_arp, mac_info_text
+    app.ping_ui["probe"] = v_probe
     app.saved_ranges = saved_ranges
     try:
         nb.select(int(cfg.get("tab", 0)))
@@ -809,7 +968,7 @@ def run_gui(selftest_dir=None):
             "ping_range": rin2.typed(), "ping_export_online": v_ponly.get(),
             "ping_timeout": v_ptimeout.get().strip(), "ping_only_seen": v_online.get(),
             "ping_names": v_names.get(), "ping_loop": v_loop.get(), "ping_interval": v_interval.get().strip(),
-            "ping_beep": v_beep.get(),
+            "ping_beep": v_beep.get(), "ping_probe": v_probe.get(),
         })
 
     def on_close():
@@ -830,6 +989,13 @@ def run_gui(selftest_dir=None):
         ttk.Label(f, text=APP_NAME.upper(), font=("Segoe UI", 14, "bold")).pack(anchor="w")
         ttk.Label(f, text="Quét IP, MAC, serial camera (ONVIF) và ping dải IP").pack(anchor="w", pady=(2, 10))
         ttk.Label(f, text=f"Phiên bản: {APP_VERSION}").pack(anchor="w")
+        try:
+            import qc_oui
+            _db = qc_oui.db()
+            ttk.Label(f, text=f"Dữ liệu hãng MAC (IEEE): {_db.date or 'không có'} – {len(_db):,} tiền tố".replace(",", ".")
+                      ).pack(anchor="w")
+        except Exception:
+            pass
         ttk.Label(f, text=f"Tác giả: {APP_AUTHOR}").pack(anchor="w")
         mail = ttk.Label(f, text=f"Email: {APP_EMAIL}", foreground="#0563C1", cursor="hand2")
         mail.pack(anchor="w")
@@ -838,6 +1004,26 @@ def run_gui(selftest_dir=None):
         win.grab_set()
 
     b_about["command"] = show_about
+
+    def update_oui(on_done=None):
+        """Trợ giúp -> Cập nhật dữ liệu hãng MAC: tải lại IEEE vào %APPDATA%\\QuetCamera; lỗi thì giữ bản đang có."""
+        import qc_oui
+        old = qc_oui.db().date
+        v_upd.set("Đang tải dữ liệu hãng MAC từ IEEE…")
+
+        def work():
+            try:
+                meta = qc_oui.update_user_db()
+                q.put(("oui_ok", (old, meta, on_done)))
+            except Exception as e:
+                q.put(("oui_err", (str(e), on_done)))
+        threading.Thread(target=work, daemon=True).start()
+
+    help_menu.add_command(label="Tra hãng MAC…", command=lambda: mac_info_box())
+    help_menu.add_command(label="Cập nhật dữ liệu hãng MAC", command=lambda: update_oui())
+    help_menu.add_separator()
+    help_menu.add_command(label="Giới thiệu", command=show_about)
+    app.update_oui = update_oui
 
     def check_async(manual):
         def work():
@@ -879,6 +1065,7 @@ def run_gui(selftest_dir=None):
                 kind, a = q.get_nowait()
                 if kind == "cam_row":
                     a["Dải"] = st1["map"].get(a["IP"], "")
+                    annotate(fill_mac(a))
                     cam.add_row(a)
                     dirty = True
                 elif kind == "cam_prog":
@@ -888,6 +1075,7 @@ def run_gui(selftest_dir=None):
                     for r in a:
                         r["Dải"] = st1["map"].get(r["IP"], "")
                     cam.set_rows(a)
+                    cam.refresh_filters()
                     ok = sum(1 for r in a if r.get("Serial"))
                     n_new = app.import_scan(a)
                     v_status.set(f"Xong: {len(a)} thiết bị trả lời, {ok} camera lấy được serial."
@@ -904,6 +1092,7 @@ def run_gui(selftest_dir=None):
                     for r in rows:
                         r["Dải"] = st2["map"].get(r["IP"], "")
                     pt.set_rows(rows)
+                    pt.refresh_filters()
                     p_save["state"] = "normal"
                     online = sum(1 for r in rows if r.get("Trạng thái") == "Online")
                     seen = sum(1 for r in rows if r.get("_ever"))
@@ -943,6 +1132,30 @@ def run_gui(selftest_dir=None):
                 elif kind == "upd_prog":
                     g, t = a
                     v_upd.set(f"Đang tải bản mới… {g * 100 // t if t else 0}%")
+                elif kind == "oui_ok":
+                    old, meta, cb = a
+                    msg = (f"Đã cập nhật dữ liệu hãng MAC: {meta['rows']:,} tiền tố, ngày {meta['date']} "
+                           f"(trước: {old or 'không có'}).").replace(",", ".")
+                    v_upd.set(f"Phiên bản {APP_VERSION}")
+                    for t in (cam, pt):
+                        for r in t.rows:
+                            annotate(r)
+                        t.refresh_filters()
+                        t.render()
+                    if cb:
+                        cb(True, msg)
+                    else:
+                        messagebox.showinfo("Dữ liệu hãng MAC", msg)
+                elif kind == "oui_err":
+                    err, cb = a
+                    import qc_oui
+                    msg = (f"Không tải được dữ liệu hãng MAC ({err}).\nVẫn dùng dữ liệu đang có, ngày "
+                           f"{qc_oui.db().date or 'không có'}.")
+                    v_upd.set(f"Phiên bản {APP_VERSION}")
+                    if cb:
+                        cb(False, msg)
+                    else:
+                        messagebox.showwarning("Dữ liệu hãng MAC", msg)
                 elif kind == "upd_ready":
                     persist()
                     schedule_replace(a, sys.executable, os.getpid(), wait_pids=[onefile_parent_pid()])
@@ -1037,6 +1250,20 @@ def update_cli(apply=False):
     return 0
 
 
+def mac_lookup_text(mac):
+    import qc_oui
+    import qc_brands
+    info = qc_brands.mac_brand(mac)
+    db = qc_oui.db()
+    if info["kind"] != "normal":
+        body = qc_oui.KIND_LABEL.get(info["kind"], "MAC không hợp lệ")
+    elif info["org"]:
+        body = f"{info['prefix']} ({info['org']}) -> {info['brand']} | nhóm: {info['group'] or '-'}"
+    else:
+        body = "không có trong dữ liệu IEEE"
+    return f"{qc_oui.pretty(mac)}: {body} | dữ liệu IEEE {db.date}"
+
+
 def main():
     _console()
     ap = argparse.ArgumentParser(description=f"{APP_NAME} {APP_VERSION} – {APP_AUTHOR} <{APP_EMAIL}>")
@@ -1052,6 +1279,7 @@ def main():
     ap.add_argument("--names", action="store_true", help="Tra tên máy khi ping")
     ap.add_argument("--out", help="File Excel kết quả (.xlsx)")
     ap.add_argument("--version", action="store_true")
+    ap.add_argument("--mac-lookup", metavar="MAC", help="Tra hãng theo MAC (dữ liệu IEEE)")
     ap.add_argument("--update-check", action="store_true", help="Kiểm tra bản mới (mã thoát 10 = có bản mới)")
     ap.add_argument("--update-apply", action="store_true", help="Tải bản mới, thay exe đang chạy")
     ap.add_argument("--selftest", metavar="THU_MUC", help="Tự kiểm tra giao diện với camera giả, chụp ảnh vào thư mục")
@@ -1061,6 +1289,9 @@ def main():
         sys.exit(qc_selftest.main(a.selftest, run_gui))
     if a.version:
         print(APP_VERSION)
+        return
+    if a.mac_lookup:
+        print(mac_lookup_text(a.mac_lookup))
         return
     if a.update_check or a.update_apply:
         sys.exit(update_cli(apply=a.update_apply))

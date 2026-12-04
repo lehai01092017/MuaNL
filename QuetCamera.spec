@@ -7,7 +7,7 @@ a = Analysis(
     ['QuetCamera.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('data/oui_db.txt.gz', 'data')],          # dữ liệu hãng MAC (IEEE)
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

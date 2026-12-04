@@ -173,7 +173,7 @@ def make_sort_table(tk, ttk, filedialog):
         check=True: cột ☑ đầu bảng, bấm ô để chọn từng dòng, bấm tiêu đề ☑ để chọn/bỏ tất cả."""
 
         def __init__(self, parent, columns, widths, row_tag=None, globe=None, check=False,
-                     on_select=None, on_double=None, on_check=None, numeric=NUMERIC_COLS, height=None):
+                     on_select=None, on_double=None, on_check=None, numeric=NUMERIC_COLS, height=None, on_menu=None):
             self.columns = columns                                   # dùng khi xuất Excel
             self.check, self.globe, self.numeric = check, globe, numeric
             self.selection = Selection()
@@ -206,6 +206,22 @@ def make_sort_table(tk, ttk, filedialog):
             self.tv.bind("<ButtonRelease-1>", self.on_click)
             self.tv.bind("<Double-1>", self.on_double)
             self.tv.bind("<<TreeviewSelect>>", self._selected)
+            self.on_menu = on_menu
+            self.tv.bind("<Button-3>", self._menu)
+
+        def _menu(self, e):
+            """Chuột phải dòng: chọn dòng đó rồi gọi on_menu(dòng, sự_kiện)."""
+            item = self.tv.identify_row(e.y)
+            if not item or not self.on_menu:
+                return
+            self.tv.selection_set(item)
+            r = self.row_of(item)
+            if r:
+                self.on_menu(r, e)
+
+        def set_hidden(self, cols):
+            """Ẩn/hiện cột (vd 'Căn cứ', 'Nguồn MAC')."""
+            self.tv.configure(displaycolumns=[c for c in self.view if c not in set(cols)])
 
         # --- mở web / chọn ---
         def _ip_cell(self, e):

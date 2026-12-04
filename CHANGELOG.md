@@ -1,5 +1,18 @@
 # CHANGELOG – QuetCamera
 
+## v2.2 – 04/12/2026
+- **Hãng thiết bị theo MAC**: dữ liệu IEEE MA-L/MA-M/MA-S (54.649 tiền tố, ngày 2026-12-04) trong `data/oui_db.txt.gz`
+  (`tools/build_oui.py`, dự phòng Wireshark manuf), tra khớp tiền tố dài nhất (10.000 MAC ≈ 0,02 s);
+  MAC ngẫu nhiên/quản trị cục bộ, multicast, không hợp lệ được nhận ra riêng.
+- **Tên hãng gọn + nhóm** (`qc_brands.py`, 87 hãng, regex theo tên tổ chức – mỗi regex đã kiểm khớp dữ liệu IEEE).
+  Không có trong IEEE: Pelco, Xiongmai, Aruba (đăng ký dưới HPE), QEMU/KVM (MAC quản trị cục bộ); Imou = Huacheng Network.
+- **Đoán loại thiết bị** + độ tin cậy + căn cứ (ONVIF, hãng, cổng mở); ONVIF ≠ hãng MAC thì ghi cả hai (OEM).
+  Dò cổng tuỳ chọn ở tab Ping (mặc định tắt, chỉ mở/đóng TCP).
+- **Dán bảng ARP/MAC từ switch** (Cisco, Hirschmann, DrayTek, `arp -a`, CSV) điền MAC cho IP khác VLAN; cột "Nguồn MAC".
+- Cột Hãng (MAC)/Loại/Tin cậy/Căn cứ/Nguồn MAC ở tab Quét + Ping, lọc theo Hãng và Loại, chuột phải Sao chép/Tra hãng MAC,
+  menu Trợ giúp (Tra hãng MAC, Cập nhật dữ liệu hãng MAC), Excel tổng hợp thêm sheet `Theo_hang`, `--mac-lookup`.
+- Đối chiếu dữ liệu dự án (34 MAC): 33/34 đúng nhóm hoặc hợp lý (lệch: card mạng TP-Link gắn trên PC).
+
 ## v2.1 (1.14) – 03/12/2026
 - **Live view viết lại**: tách cửa sổ giữ đúng bố cục (số ô, camera, luồng, zoom); menu "Sang màn hình ▸",
   "Trải ra tất cả màn hình"; cửa sổ mới tự đặt sang màn hình chưa có Live view; kéo camera vào ô ở mọi màn hình.

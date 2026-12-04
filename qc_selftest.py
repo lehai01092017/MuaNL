@@ -458,7 +458,84 @@ class Runner:
         with zipfile.ZipFile(path) as z:
             sheets = [n for n in z.namelist() if n.startswith("xl/worksheets/sheet")]
             blob = b"".join(z.read(n) for n in z.namelist())
-        expect(len(sheets) == 5, f"Excel tổng hợp có {len(sheets)} sheet")
+        expect(len(sheets) == 6, f"Excel tổng hợp có {len(sheets)} sheet")
         expect(b"test123" not in blob, "Excel tổng hợp có mật khẩu!")
         self.app.nb.select(0)
         yield 0.5
+
+    def _sample_macs(self):
+        """MAC mẫu dựng từ tiền tố có thật trong dữ liệu IEEE (không gõ tay tiền tố)."""
+        import qc_oui
+        import qc_brands
+        db = qc_oui.db()
+        want = {"Hikvision": None, "Vivotek": None, "Brother": None, "DrayTek": None}
+        for pre, org in db.tables[24].items():
+            b = qc_brands.brand_of(org)[0]
+            if b in want and want[b] is None:
+                want[b] = pre
+        expect(all(want.values()), f"thiếu tiền tố mẫu: {want}")
+        return {b: ":".join((p + "A1B2C3")[i:i + 2] for i in range(0, 12, 2)) for b, p in want.items()}
+
+    def step_19_hang_mac_bang_arp(self):
+        pu = self.app.ping_ui
+        for w in list(self.app.tabs["live"].windows):      # đóng cửa sổ Live view còn mở (để ảnh không bị che)
+            w.close()
+        self.app.nb.select(1)
+        macs = self._sample_macs()
+        self.macs = macs
+        hosts = [m.host for m in self.mocks]
+        text = ("Protocol  Address  Age  Hardware Addr  Type  Interface\n" +
+                "".join(f"Internet  {h}  5  {mac}  ARPA  Vlan10\n" for h, mac in zip(hosts, macs.values())) +
+                "dòng rác 123\n")
+        win = self.app.arp_dialog(pu["table"], text)
+        self.extra_windows.append(win)
+        win.attributes("-topmost", True)
+        yield 0.4
+        self.shot_window = win
+        win.do_apply()
+        n_pairs, skipped, n = win.result
+        expect(n_pairs == 4 and skipped == 1, f"đọc bảng ARP: {win.result}")
+        yield 0.3
+
+    def step_20_cot_hang_loc_hang(self):
+        pu = self.app.ping_ui
+        t = pu["table"]
+        for w in list(self.extra_windows):
+            try:
+                if w.title().startswith("Dán bảng ARP"):
+                    w.destroy()
+            except Exception:
+                pass
+        rows = {r["IP"]: r for r in t.rows}
+        h = [m.host for m in self.mocks]
+        expect(rows[h[0]].get("Hãng (MAC)") == "Hikvision" and rows[h[0]].get("Nguồn MAC") == "Bảng switch",
+               f"dòng {h[0]}: {rows[h[0]].get('Hãng (MAC)')} / {rows[h[0]].get('Nguồn MAC')}")
+        expect(rows[h[1]].get("Hãng (MAC)") == "Vivotek" and rows[h[1]].get("Loại (đoán)") == "Camera/Đầu ghi",
+               f"Vivotek: {rows[h[1]].get('Loại (đoán)')}")
+        expect(rows[h[2]].get("Loại (đoán)") == "Máy in", f"Brother: {rows[h[2]].get('Loại (đoán)')}")
+        t.filter_vars["Hãng (MAC)"].set("Hikvision")
+        t.tv.event_generate("<<Refilter>>")
+        vs = t.filter_vars
+        sel = {c: v.get() for c, v in vs.items()}
+        base = t.base_filter
+        t.filter = lambda r: all(val in ("Tất cả", "Tất cả dải") or r.get(c) == val for c, val in sel.items()) and base(r)
+        t.render()
+        expect([r["IP"] for r in t.shown] == [h[0]], f"lọc Hikvision: {[r['IP'] for r in t.shown]}")
+        yield 0.5
+        vs["Hãng (MAC)"].set("Tất cả")
+        t.filter = base
+        t.render()
+
+    def step_21_tra_hang_mac(self):
+        txt = self.app.mac_info_text(self.macs["Vivotek"])
+        expect("Vivotek" in txt and "Tiền tố" in txt and "Ngày dữ liệu" in txt, txt)
+        txt2 = self.app.mac_info_text("02:11:22:33:44:55")
+        expect("ngẫu nhiên" in txt2, txt2)
+        import tkinter as tk
+        win = tk.Toplevel(self.root)
+        win.title("Tra hãng MAC")
+        tk.Label(win, text=txt, justify="left", font=("Segoe UI", 10), padx=16, pady=12).pack()
+        win.attributes("-topmost", True)
+        self.extra_windows.append(win)
+        yield 0.4
+        self.shot_window = win

@@ -40,7 +40,15 @@ jobs:
           if (!(Test-Path cam.xlsx)) { throw "Quét không xuất được Excel" }
           python tests\test_windows.py
 
-      - name: pytest (ONVIF, camera giả, mắt cá, Live view giao diện, màn hình giả, nhiều dải, Excel tổng hợp)
+      - name: Kiểm tuổi dữ liệu hãng MAC (cảnh báo, không làm đỏ build)
+        shell: pwsh
+        run: |
+          $m = Get-Content data/oui_meta.json -Raw | ConvertFrom-Json
+          $age = ((Get-Date) - [datetime]$m.date).Days
+          "Dữ liệu hãng MAC: $($m.date) ($age ngày), $($m.rows) tiền tố"
+          if ($age -gt 180) { "::warning::Dữ liệu hãng MAC đã $age ngày – chạy python tools/build_oui.py rồi commit" }
+
+      - name: pytest (ONVIF, camera giả, mắt cá, Live view giao diện, màn hình giả, nhiều dải, Excel tổng hợp, hãng MAC)
         shell: pwsh
         run: python -m pytest -q tests
 

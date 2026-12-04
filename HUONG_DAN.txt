@@ -48,6 +48,7 @@ Tác giả: Hailm – hai.le@tnnsi.vn
                       Tài khoản = chỉ tên user, KHÔNG ghi mật khẩu, Trạng thái ONVIF)
        Camera_ONVIF : bảng tab Quét    ·   Ping_IP : bảng tab Ping
        Theo_dai     : mỗi dải một dòng: số địa chỉ, số online, số camera OK, số sai tài khoản, số không có ONVIF
+       Theo_hang    : mỗi Dải × Hãng (MAC): số thiết bị, số online, số camera ONVIF OK
        Thong_tin    : thời điểm, máy quét, phiên bản, các dải đã quét
    - Sheet nào chưa có dữ liệu (vd chưa ping) vẫn có, ghi "Chưa có dữ liệu".
 
@@ -141,7 +142,25 @@ Tác giả: Hailm – hai.le@tnnsi.vn
        + TRẢ ỐNG KÍNH: khi thoát 1×1, đóng cửa sổ F11, bấm 0/"Bỏ zoom" hoặc đóng app, ống kính được trả về đúng vị trí
          ban đầu rồi Auto Focus (camera đang ghi hình). Tick "Giữ zoom quang khi thoát" nếu muốn giữ góc mới.
 
-11. TỰ CẬP NHẬT BẰNG DÒNG LỆNH (bảo trì)
+11. HÃNG THIẾT BỊ THEO MAC, ĐOÁN LOẠI THIẾT BỊ
+   - Bảng tab Quét và tab Ping có thêm cột "Hãng (MAC)", "Loại (đoán)", "Tin cậy" (Cao / Trung bình / Thấp).
+     Tick "Hiện cột Căn cứ / Nguồn MAC" để xem căn cứ đoán (vd "MAC Vivotek + ONVIF + cổng 554") và MAC lấy từ đâu
+     (ARP máy / ONVIF / Bảng switch). Lọc theo "Hãng (MAC)" và "Loại" cạnh bộ lọc Dải.
+   - Hãng tra theo dữ liệu chính thức IEEE (tiền tố 24/28/36 bit). Camera bán lại (OEM) có thể mang MAC của hãng gốc:
+     khi ONVIF trả tên hãng thì loại thiết bị dựa vào ONVIF, cột Căn cứ ghi "MAC: <hãng gốc> · ONVIF: <hãng bán>".
+   - "MAC ngẫu nhiên / quản trị cục bộ": điện thoại/laptop bật Wi-Fi riêng tư hoặc máy ảo – không đoán được hãng.
+   - Tab Ping: tick "Dò cổng để đoán loại thiết bị" (mặc định tắt) để thử vài cổng (554, 9100, 3389, 5000…) trên IP online
+     – chỉ mở kết nối rồi đóng, không gửi dữ liệu. Có cổng thì độ tin cậy cao hơn.
+   - MAC CỦA THIẾT BỊ KHÁC VLAN: máy tính chỉ thấy MAC cùng lớp mạng. Bấm "📋 Dán bảng ARP/MAC từ switch", dán kết quả
+     "show arp" / "show ip arp" của core (Cisco, Hirschmann, DrayTek…), "arp -a", hoặc mở file .txt/.csv có cột IP và MAC
+     -> "Áp dụng": điền MAC còn trống (Nguồn MAC = "Bảng switch"). App KHÔNG đăng nhập switch, không lưu mật khẩu.
+   - Chuột phải một dòng: "Sao chép MAC", "Tra hãng MAC" (tiền tố, tên tổ chức đầy đủ, ngày dữ liệu).
+   - Menu "Trợ giúp": "Tra hãng MAC…" (nhập MAC bất kỳ), "Cập nhật dữ liệu hãng MAC" (tải lại từ IEEE, cần Internet;
+     mất mạng thì vẫn dùng dữ liệu đang có). Ngày dữ liệu hiện trong "Giới thiệu". Mỗi bản phát hành mới cũng có dữ liệu mới.
+   - Excel tổng hợp có thêm cột Hãng (MAC), Loại, Tin cậy, Căn cứ, Nguồn MAC và sheet "Theo_hang"
+     (mỗi Dải × Hãng: số thiết bị, số online, số camera ONVIF OK).
+
+12. TỰ CẬP NHẬT BẰNG DÒNG LỆNH (bảo trì)
    - QuetCamera.exe --update-check : in phiên bản đang chạy / trên mạng (mã thoát 10 = có bản mới).
    - QuetCamera.exe --update-apply : tải bản mới, kiểm tra SHA-256, thay file, chạy lại; nhật ký %TEMP%\quetcamera_update.log
 
@@ -149,4 +168,5 @@ Dòng lệnh:
    QuetCamera.py --range 192.168.1.1-254 --cred admin:123 --cred admin:456 --out DanhSach.xlsx
    QuetCamera.py --ping 192.168.1.1-254 --out Ping.xlsx
    QuetCamera.py --range-file ranges.txt --ping --cred admin:123 --out TongHop.xlsx   (ping + ONVIF, Excel tổng hợp)
+   QuetCamera.py --mac-lookup 00:11:22:33:44:55      (tra hãng theo MAC)
    QuetCamera.py --selftest thu_muc_anh     (tự kiểm tra giao diện với camera giả, dùng cho bảo trì)
