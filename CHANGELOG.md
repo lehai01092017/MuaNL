@@ -39,6 +39,9 @@
   theo tên), OBS qua mediamtx (đẩy SRT / RTMP, app đọc RTSP / RTMP, hiện sẵn cấu hình OBS), URL trực tiếp; thử kết nối;
   vào danh sách camera dùng chung -> Live view / Video Wall; không lẫn vào tab ONVIF. Đọc RTMP bỏ `nobuffer` (lỗi I/O).
   Thử thật: webcam USB 640x480; RTMP qua máy chủ giả. Selftest 38–39 (webcam thật chỉ khi QC_SELFTEST_WEBCAM=1).
+- **Bố cục lưới phổ biến**: 2, 3 (1 lớn + 2), 6 (1 lớn + 5), 9, 10 (2 lớn + 8), 12, 13 (1 lớn giữa + 12), 20, 25, 36
+  (cùng 1/4/8/16/32/64) – `GRID_SPECS` chung một cách tính; ô lớn dùng luồng chính; lưới tự tăng 4 -> 9 -> 16 -> 25 -> 36 -> 64.
+  Selftest bước 40.
 - Selftest chạy riêng vài bước: biến `QC_SELFTEST_ONLY=tu1,tu2` (bước 01 luôn chạy).
 - `scripts/quy-tac-claude/`: quy tắc Claude Code chung (bàn giao khi hạn mức 95%, nén ngữ cảnh 80%) + script cài cho máy khác.
 - Selftest bước 23–31; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).

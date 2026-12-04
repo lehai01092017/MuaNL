@@ -9,7 +9,19 @@ import queue
 import threading
 import time
 
-GRIDS = [1, 4, 8, 16, 32, 64]
+# Bố cục lưới phổ biến (như đầu ghi): n -> (số cột, số hàng, [ô lớn (c0, r0, c1, r1)]).
+# Ô lớn đánh số trước, phần còn lại là ô 1×1 theo thứ tự hàng (trái -> phải, trên -> dưới).
+GRID_SPECS = {
+    1: (1, 1, []), 2: (2, 1, []), 3: (3, 2, [(0, 0, 2, 2)]), 4: (2, 2, []), 6: (3, 3, [(0, 0, 2, 2)]),
+    8: (4, 4, [(0, 0, 3, 3)]), 9: (3, 3, []), 10: (4, 4, [(0, 0, 2, 2), (2, 0, 4, 2)]), 12: (4, 3, []),
+    13: (4, 4, [(1, 1, 3, 3)]), 16: (4, 4, []), 20: (5, 4, []), 25: (5, 5, []), 32: (8, 4, []), 36: (6, 6, []),
+    64: (8, 8, []),
+}
+GRID_LABEL = {1: "1 ô", 2: "2 ô (1×2)", 3: "3 ô (1 lớn + 2)", 4: "4 ô (2×2)", 6: "6 ô (1 lớn + 5)",
+              8: "8 ô (1 lớn + 7)", 9: "9 ô (3×3)", 10: "10 ô (2 lớn + 8)", 12: "12 ô (4×3)",
+              13: "13 ô (1 lớn giữa + 12)", 16: "16 ô (4×4)", 20: "20 ô (5×4)", 25: "25 ô (5×5)", 32: "32 ô (8×4)",
+              36: "36 ô (6×6)", 64: "64 ô (8×8)"}
+GRIDS = sorted(GRID_SPECS)
 IS_WIN = platform.system() == "Windows"
 ZOOM_MAX = 20.0
 ZOOM_MAX_SUB = 4.0          # luồng phụ không cho quá ×4 (vỡ hình)
@@ -19,23 +31,21 @@ MAIN_ABOVE = 2.0            # zoom số > ×2 tự chuyển luồng chính
 
 # ---------------------------------------------------------------- hình học lưới
 def grid_shape(n):
-    return {1: (1, 1), 4: (2, 2), 8: (4, 4), 16: (4, 4), 32: (8, 4), 64: (8, 8)}[n]
+    cols, rows, _ = GRID_SPECS[n]
+    return cols, rows
 
 
 def grid_cells(n, w, h):
-    """Danh sách ô (x, y, w, h) theo thứ tự. 8 = 1 ô lớn (3x3) + 7 ô nhỏ trên lưới 4x4."""
-    cols, rows = grid_shape(n)
+    """Danh sách ô (x, y, w, h) theo thứ tự: ô lớn trước, rồi ô nhỏ theo hàng. Phủ kín khung, không chồng."""
+    cols, rows, bigs = GRID_SPECS[n]
     xs = [round(i * w / cols) for i in range(cols + 1)]
     ys = [round(j * h / rows) for j in range(rows + 1)]
 
     def rect(c0, r0, c1, r1):
         return (xs[c0], ys[r0], xs[c1] - xs[c0], ys[r1] - ys[r0])
-    if n == 8:
-        out = [rect(0, 0, 3, 3)]
-        out += [rect(3, r, 4, r + 1) for r in range(3)]
-        out += [rect(c, 3, c + 1, 4) for c in range(4)]
-        return out
-    return [rect(c, r, c + 1, r + 1) for r in range(rows) for c in range(cols)]
+    used = {(c, r) for c0, r0, c1, r1 in bigs for c in range(c0, c1) for r in range(r0, r1)}
+    return [rect(*b) for b in bigs] + [rect(c, r, c + 1, r + 1) for r in range(rows) for c in range(cols)
+                                       if (c, r) not in used]
 
 
 # ---------------------------------------------------------------- VIDEO WALL (ô đặt tự do, chồng lên nhau = PIP)
@@ -1080,6 +1090,8 @@ def make_live_grid(tk):
             if self.wall is not None and idx < len(self.wall):        # ô Wall to dùng luồng chính, PIP nhỏ dùng luồng phụ
                 t = self.wall[idx]
                 return "main" if t["w"] * t["h"] >= 0.2 else "sub"
+            if idx < len(GRID_SPECS.get(self.grid, (0, 0, []))[2]) and self.grid <= 16:
+                return "main"                                         # ô lớn của bố cục 6/8/10/13: luồng chính
             return auto_stream(self.grid)
 
         def zmax(self, idx):

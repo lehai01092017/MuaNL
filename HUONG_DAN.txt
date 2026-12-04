@@ -188,7 +188,9 @@ Tác giả: Hailm – hai.le@tnnsi.vn
        kéo vào ô Live view / Video Wall như camera. Nguồn video không có ONVIF: không hiện ở tab Hình ảnh & Focus,
        Phân tích, Cài đặt video. Xoá: chuột phải nguồn ở danh sách Live view -> Xoá khỏi danh sách.
        (mediamtx là phần mềm riêng, tải tại github.com/bluenviron/mediamtx – chạy trên máy nhận luồng.)
-   - CHỌN LƯỚI: ô thả xuống "Lưới:" – bấm vào là sổ danh sách: 1 ô · 4 ô · 8 ô (1 lớn + 7) · 16 · 32 · 64 · 🧱 Video Wall.
+   - CHỌN LƯỚI: ô thả xuống "Lưới:" – bấm vào là sổ danh sách bố cục phổ biến: 1 · 2 (1×2) · 3 (1 lớn + 2) · 4 · 6 (1 lớn + 5)
+     · 8 (1 lớn + 7) · 9 (3×3) · 10 (2 lớn + 8) · 12 (4×3) · 13 (1 lớn giữa + 12) · 16 · 20 (5×4) · 25 · 32 (8×4) · 36 (6×6)
+     · 64 · 🧱 Video Wall. Ô lớn của bố cục 6/8/10/13 dùng luồng chính, ô nhỏ từ 9 ô trở lên dùng luồng phụ.
    - THÊM NHIỀU CAMERA: Ctrl / Shift + bấm để chọn nhiều camera ở danh sách trái, rồi "➕ Đưa camera đã chọn vào ô trống"
      (hoặc nhấp đúp lên một camera trong nhóm đã chọn). Hết ô thì lưới tự tăng (Video Wall: tự thêm ô).
    - Ô GIỮ CHỖ (ĐỂ CHỜ): chuột phải ô trống -> "📌 Giữ ô trống để chờ camera…" (ô đang có camera: "Bỏ camera, giữ ô trống").

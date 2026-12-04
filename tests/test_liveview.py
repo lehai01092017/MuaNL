@@ -256,3 +256,16 @@ def test_hide_covered_texts():
     texts = [(5, 5, "ô1"), (50, 50, "ô1 giữa"), (60, 60, "ô2")]
     owners = [(0, (0, 0, 100, 100)), (2, (40, 40, 40, 40))]
     assert L.hide_covered_texts(texts, owners) == [(5, 5, "ô1"), (60, 60, "ô2")]
+
+
+def test_common_layouts_big_cells():
+    assert L.GRIDS == [1, 2, 3, 4, 6, 8, 9, 10, 12, 13, 16, 20, 25, 32, 36, 64]
+    c13 = L.grid_cells(13, 400, 400)
+    assert c13[0] == (100, 100, 200, 200) and len(c13) == 13                  # 1 lớn giữa + 12 xung quanh
+    c10 = L.grid_cells(10, 400, 400)
+    assert c10[0] == (0, 0, 200, 200) and c10[1] == (200, 0, 200, 200)        # 2 lớn trên + 8 nhỏ
+    c6 = L.grid_cells(6, 300, 300)
+    assert c6[0] == (0, 0, 200, 200) and all(c[2] == 100 for c in c6[1:])
+    c3 = L.grid_cells(3, 300, 200)
+    assert c3[0] == (0, 0, 200, 200) and c3[1] == (200, 0, 100, 100)
+    assert set(L.GRID_LABEL) == set(L.GRIDS)

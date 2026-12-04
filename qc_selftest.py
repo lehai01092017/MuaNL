@@ -999,7 +999,7 @@ class Runner:
         out = t.add_selected()
         yield 0.3
         expect([i for _, i in out] == [0, 3, 4], f"thêm nhiều camera phải bỏ qua ô giữ chỗ: {out}")
-        expect(g.grid == 8 and not g.cells[1] and not g.cells[2] and 1 in g.holds and 2 in g.holds,
+        expect(g.grid == 9 and not g.cells[1] and not g.cells[2] and 1 in g.holds and 2 in g.holds,
                f"ô giữ chỗ bị điền: lưới {g.grid}, holds {g.holds}")
         expect("bỏ qua 2 ô giữ chỗ" in t.v_saved.get(), "thông báo: " + t.v_saved.get())
         # camera đang chờ lên mạng -> tự vào đúng ô 2
@@ -1133,6 +1133,32 @@ class Runner:
         tv.video.set_camera(src["ip"])
         expect("không có cài đặt ONVIF" in tv.video.v_status.get(), "Cài đặt video với nguồn OBS: " + tv.video.v_status.get())
         yield 0.5
+        self.shot_window = self.root
+
+    def step_40_bo_cuc_luoi_pho_bien(self):
+        """Ô thả xuống có đủ bố cục phổ biến; 10 ô (2 lớn + 8) và 13 ô (1 lớn giữa + 12) đúng hình, ô lớn có hình."""
+        import qc_liveview as L
+        t = self.app.tabs["live"]
+        self.select_tab(t.frame)
+        t.grid.leave_zoom()
+        t.grid.holds = {}
+        vals = t.cb_grid.cget("values")
+        expect(all(L.GRID_LABEL[n] in vals for n in L.GRIDS), "ô chọn lưới thiếu bố cục")
+        for label, n in (("10 ô (2 lớn + 8)", 10), ("13 ô (1 lớn giữa + 12)", 13)):
+            t.cb_grid.v_lbl.set(label)
+            t.cb_grid.event_generate("<<ComboboxSelected>>")
+            yield 0.2
+            expect(t.grid.grid == n and t.grid.wall is None and len(t.grid.layout()) == n, f"chọn {label}: {t.grid.grid}")
+        for i in range(64):
+            t.grid.cells[i] = None
+        for i, m in enumerate(self.mocks):
+            t.grid.assign(i, m.host)
+        w, h = t.grid.size()
+        x, y, cw, ch = t.grid.rect_of(0)
+        expect(abs(x - w / 4) <= 2 and abs(cw - w / 2) <= 2, f"ô lớn 13 ô phải ở giữa: {(x, y, cw, ch)}")
+        expect(t.grid.stream_of(0) == "main" and t.grid.stream_of(1) == "sub", "13 ô: ô lớn luồng chính, ô nhỏ luồng phụ")
+        yield from self.wait_until(lambda: t.grid.frames_ok() >= len(self.mocks), timeout=20, msg="bố cục 13 ô không có hình")
+        yield 0.4
         self.shot_window = self.root
 
     def step_27_ptz_chuot_phai_live(self):

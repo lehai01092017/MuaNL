@@ -767,8 +767,8 @@ PTZ_PAD = [((-1, 1), "↖"), ((0, 1), "↑"), ((1, 1), "↗"),
 KEY_DIR = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, 1), "Down": (0, -1)}
 
 
-GRID_LABELS = {1: "1 ô", 4: "4 ô (2×2)", 8: "8 ô (1 lớn + 7 nhỏ)", 16: "16 ô (4×4)", 32: "32 ô (8×4)",
-               64: "64 ô (8×8)", 0: "🧱 Video Wall"}
+from qc_liveview import GRID_LABEL as _GL  # noqa: E402
+GRID_LABELS = {**_GL, 0: "🧱 Video Wall"}
 
 
 def grid_picker(parent, v_grid, on_pick, width=20):
@@ -1562,7 +1562,7 @@ class LiveTab:
             if idx is None and self.grid.wall is not None:
                 idx = self.grid.wall_add()
             if idx is None:
-                n = next((g for g in (4, 8, 16, 32, 64) if g > self.grid.grid), None)
+                n = next((g for g in (4, 9, 16, 25, 36, 64) if g > self.grid.grid), None)
                 if n is None:
                     self.flash(f"Hết ô trống (64 ô) – còn {len(ips) - len(out)} camera chưa đưa vào.")
                     break
@@ -1700,7 +1700,7 @@ class LiveTab:
         m.add_command(label="Tách lưới hiện tại", command=lambda: self.detach_current())
         em = tk.Menu(m, tearoff=0)
         for n in L.GRIDS:
-            em.add_command(label=f"{n} ô", command=lambda n=n: self.detach_empty(n))
+            em.add_command(label=L.GRID_LABEL[n], command=lambda n=n: self.detach_empty(n))
         m.add_cascade(label="Cửa sổ trống", menu=em)
         mons = L.monitors()
         sm = tk.Menu(m, tearoff=0)
