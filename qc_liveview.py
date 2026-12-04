@@ -992,6 +992,8 @@ def make_live_grid(tk):
                         fm.add_command(label=F.MODE_LABEL[mode], command=lambda md=mode: self._set_fe(idx, md))
                     m.add_cascade(label="Mắt cá", menu=fm)
                 m.add_separator()
+                if hasattr(self.app, "open_ptz"):
+                    m.add_command(label="🎮 Điều khiển PTZ…", command=lambda ip=cell["ip"]: self.app.open_ptz(ip))
                 m.add_command(label="Bỏ zoom (về ×1, trả ống kính)", command=lambda: self.reset_zoom(idx))
                 ctl = self.optical(idx)
                 if ctl and ctl.available:

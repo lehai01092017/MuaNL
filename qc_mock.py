@@ -31,10 +31,20 @@ def envelope(body):
             f'xmlns:timg="{O.NS_IMAGING}" xmlns:tptz="{O.NS_PTZ}"><s:Body>{body}</s:Body></s:Envelope>')
 
 
+class _FastServer(ThreadingHTTPServer):
+    """Bỏ socket.getfqdn() khi bind (tra DNS ngược 127.0.0.x mất ~4,5 s trên Windows)."""
+
+    def server_bind(self):
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = host, port
+
+
 class MockCamera:
     def __init__(self, host="127.0.0.1", port=0, kind="motor", ptz=False, maker=None, model=None,
                  user="admin", password="test123", main_uri="", sub_uri="", snapshot=b"", mac="00:11:22:33:44:55",
-                 zoom=False, zoom_pos=0.0, no_position=False, no_relative=False):
+                 zoom=False, zoom_pos=0.0, no_position=False, no_relative=False, media2=True, nvr=None):
         """ptz=True: xoay + zoom. zoom=True: chỉ zoom (ống kính motor khai báo PTZ không có PanTilt).
         no_position: GetStatus không trả vị trí zoom. no_relative: không có RelativeMove zoom."""
         self.host, self.port, self.kind, self.has_ptz = host, port, kind, ptz
@@ -58,6 +68,23 @@ class MockCamera:
                 self.imaging.pop(k)
         self.ptz_pos = {"pan": 0.0, "tilt": 0.0, "zoom": float(zoom_pos)}
         self.presets = {"1": ("Cổng chính", 0.1, 0.0, 0.0), "2": ("Bãi xe", -0.4, 0.1, 0.2)}
+        # encoder (cài đặt video): media2=True có thêm Media2 (H.265, CBR/VBR)
+        self.media2 = media2
+        self.encoders = {
+            "ve_main": dict(name="MainStream", encoding="H264", w=1280, h=720, quality=4, fps=25, bitrate=4096,
+                            cbr=True, gov=50),
+            "ve_sub": dict(name="SubStream", encoding="H264", w=640, h=360, quality=3, fps=25, bitrate=1024,
+                           cbr=True, gov=50),
+        }
+        self.enc_opts = {"ve_main": dict(res=[(1920, 1080), (1280, 720), (640, 360)], br=(128, 8192)),
+                         "ve_sub": dict(res=[(640, 360), (352, 288)], br=(64, 2048))}
+        # đầu ghi giả: "hik" (ISAPI) | "dahua" (CGI)
+        self.nvr = nvr
+        self.nvr_hdd = [dict(id=1, cap_mb=3815447, free_mb=120000, status="ok"),
+                        dict(id=2, cap_mb=3815447, free_mb=0, status="error")]
+        self.nvr_ch = [dict(ch=1, online=True, record=True, ip="192.168.1.64", bitrate=4096),
+                       dict(ch=2, online=False, record=False, ip="192.168.1.65", bitrate=0),
+                       dict(ch=3, online=True, record=False, ip="192.168.1.66", bitrate=2048)]
         self.server = None
 
     # --- vòng đời ---
@@ -66,7 +93,7 @@ class MockCamera:
 
         class H(Handler):
             mock = cam
-        self.server = ThreadingHTTPServer((self.host, self.port), H)
+        self.server = _FastServer((self.host, self.port), H)
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -137,6 +164,8 @@ class MockCamera:
                     f"</tds:GetNetworkInterfacesResponse>")
         if action == "GetServices":
             svc = [(O.NS_DEVICE, "device_service"), (O.NS_MEDIA, "media"), (O.NS_IMAGING, "imaging")]
+            if self.media2:
+                svc.append((O.NS_MEDIA2, "media2"))
             if self.has_ptz or self.zoom_only:
                 svc.append((O.NS_PTZ, "ptz"))
             items = "".join(f"<tds:Service><tds:Namespace>{ns}</tds:Namespace><tds:XAddr>{self.base}/onvif/{p}"
@@ -146,13 +175,19 @@ class MockCamera:
         if action == "GetProfiles":
             ptz = ('<tt:PTZConfiguration token="ptz0"><tt:Name>PTZ</tt:Name></tt:PTZConfiguration>'
                    if self.has_ptz or self.zoom_only else "")
-            def prof(tok, w, h):
+            def prof(tok):
+                e = self.encoders[f"ve_{tok}"]
                 return (f'<trt:Profiles token="{tok}" fixed="true"><tt:Name>{tok}</tt:Name>'
                         f'<tt:VideoSourceConfiguration token="vsc0"><tt:SourceToken>vs0</tt:SourceToken>'
                         f'</tt:VideoSourceConfiguration><tt:VideoEncoderConfiguration token="ve_{tok}">'
-                        f"<tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>{w}</tt:Width><tt:Height>{h}"
-                        f"</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>{ptz}</trt:Profiles>")
-            return f"<trt:GetProfilesResponse>{prof('main', 1280, 720)}{prof('sub', 640, 360)}</trt:GetProfilesResponse>"
+                        f"<tt:Encoding>{e['encoding']}</tt:Encoding><tt:Resolution><tt:Width>{e['w']}</tt:Width>"
+                        f"<tt:Height>{e['h']}</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>{ptz}"
+                        f"</trt:Profiles>")
+            with self.lock:
+                return f"<trt:GetProfilesResponse>{prof('main')}{prof('sub')}</trt:GetProfilesResponse>"
+        if action in ("GetVideoEncoderConfigurations", "GetVideoEncoderConfigurationOptions",
+                      "SetVideoEncoderConfiguration"):
+            return self.handle_encoder(action, xml, root)
         if action == "GetVideoSources":
             return '<trt:GetVideoSourcesResponse><trt:VideoSources token="vs0"/></trt:GetVideoSourcesResponse>'
         if action == "GetStreamUri":
@@ -288,6 +323,113 @@ class MockCamera:
             return "<tptz:GotoHomePositionResponse/>"
         return None, ("Sender", "ActionNotSupported", f"{action} not supported")
 
+    # --- cài đặt video (Media1 / Media2) ---
+    def _enc_xml(self, tok, e, m2):
+        res = f"<tt:Resolution><tt:Width>{e['w']}</tt:Width><tt:Height>{e['h']}</tt:Height></tt:Resolution>"
+        if m2:
+            return (f'<tr2:Configurations token="{tok}" GovLength="{e["gov"]}" Profile="Main"><tt:Name>{e["name"]}</tt:Name>'
+                    f"<tt:UseCount>1</tt:UseCount><tt:Encoding>{e['encoding']}</tt:Encoding>{res}"
+                    f'<tt:RateControl ConstantBitRate="{str(e["cbr"]).lower()}"><tt:FrameRateLimit>{e["fps"]}'
+                    f"</tt:FrameRateLimit><tt:BitrateLimit>{e['bitrate']}</tt:BitrateLimit></tt:RateControl>"
+                    f"<tt:Quality>{e['quality']}</tt:Quality></tr2:Configurations>")
+        h264 = (f"<tt:H264><tt:GovLength>{e['gov']}</tt:GovLength><tt:H264Profile>Main</tt:H264Profile></tt:H264>"
+                if e["encoding"] == "H264" else "")
+        return (f'<trt:Configurations token="{tok}"><tt:Name>{e["name"]}</tt:Name><tt:UseCount>1</tt:UseCount>'
+                f"<tt:Encoding>{e['encoding']}</tt:Encoding>{res}<tt:Quality>{e['quality']}</tt:Quality>"
+                f"<tt:RateControl><tt:FrameRateLimit>{e['fps']}</tt:FrameRateLimit><tt:EncodingInterval>1"
+                f"</tt:EncodingInterval><tt:BitrateLimit>{e['bitrate']}</tt:BitrateLimit></tt:RateControl>{h264}"
+                f"<tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address>"
+                f"</tt:Address><tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast>"
+                f"<tt:SessionTimeout>PT60S</tt:SessionTimeout></trt:Configurations>")
+
+    def handle_encoder(self, action, xml, root):
+        m2 = O.NS_MEDIA2 in xml.split("Body", 1)[-1]
+        pre = "tr2" if m2 else "trt"
+        wrap = (lambda b: f'<{pre}:{action}Response xmlns:tr2="{O.NS_MEDIA2}">{b}</{pre}:{action}Response>')
+        if m2 and not self.media2:
+            return None, ("Sender", "ActionNotSupported", "no media2")
+        if action == "GetVideoEncoderConfigurations":
+            with self.lock:
+                return wrap("".join(self._enc_xml(t, e, m2) for t, e in self.encoders.items()))
+        tok = O.tag(xml, "ConfigurationToken")
+        if action == "GetVideoEncoderConfigurationOptions":
+            o = self.enc_opts.get(tok)
+            if not o:
+                return None, ("Sender", "NoConfig", "no such configuration")
+            res = "".join(f"<tt:ResolutionsAvailable><tt:Width>{w}</tt:Width><tt:Height>{h}</tt:Height>"
+                          f"</tt:ResolutionsAvailable>" for w, h in o["res"])
+            q = "<tt:QualityRange><tt:Min>1</tt:Min><tt:Max>5</tt:Max></tt:QualityRange>"
+            br = f"<tt:BitrateRange><tt:Min>{o['br'][0]}</tt:Min><tt:Max>{o['br'][1]}</tt:Max></tt:BitrateRange>"
+            if m2:
+                body = "".join(f'<tr2:Options GovLengthRange="1 400" FrameRatesSupported="1 5 10 12 15 20 25" '
+                               f'ProfilesSupported="Main" ConstantBitRateSupported="true"><tt:Encoding>{enc}'
+                               f"</tt:Encoding>{q}{res}{br}</tr2:Options>" for enc in ("H264", "H265"))
+            else:
+                body = (f"<trt:Options>{q}<tt:H264>{res}<tt:GovLengthRange><tt:Min>1</tt:Min><tt:Max>400</tt:Max>"
+                        f"</tt:GovLengthRange><tt:FrameRateRange><tt:Min>1</tt:Min><tt:Max>25</tt:Max></tt:FrameRateRange>"
+                        f"<tt:EncodingIntervalRange><tt:Min>1</tt:Min><tt:Max>1</tt:Max></tt:EncodingIntervalRange>"
+                        f"<tt:H264ProfilesSupported>Main</tt:H264ProfilesSupported></tt:H264>"
+                        f"<tt:Extension><tt:H264>{br}</tt:H264></tt:Extension></trt:Options>")
+            return wrap(body)
+        # SetVideoEncoderConfiguration
+        conf = O.find(root, "Configuration")
+        if conf is None:
+            return None, ("Sender", "InvalidArgVal", "no configuration")
+        c = O.parse_encoder(conf, "media2" if m2 else "media")
+        tok, o = c["token"], self.enc_opts.get(c["token"])
+        if not o:
+            return None, ("Sender", "NoConfig", "no such configuration")
+        if (c["width"], c["height"]) not in o["res"]:
+            return None, ("Sender", "ConfigModify", "resolution not supported")
+        if c["encoding"] not in (("H264", "H265") if m2 else ("H264",)):
+            return None, ("Sender", "ConfigModify", "encoding not supported")
+        if not (o["br"][0] <= (c["bitrate"] or 0) <= o["br"][1]):
+            return None, ("Sender", "ConfigModify", "bitrate out of range")
+        with self.lock:
+            e = self.encoders[tok]
+            e.update(encoding=c["encoding"], w=c["width"], h=c["height"], quality=c["quality"], fps=c["fps"],
+                     bitrate=c["bitrate"])
+            if m2:
+                e["cbr"] = bool(c["cbr"])
+            if c["gov"]:
+                e["gov"] = c["gov"]
+        return f"<{pre}:SetVideoEncoderConfigurationResponse xmlns:tr2=\"{O.NS_MEDIA2}\"/>"
+
+    # --- đầu ghi giả (HTTP API riêng hãng) ---
+    def nvr_get(self, path):
+        if self.nvr == "hik" and path.startswith("/ISAPI/System/workingstatus"):
+            ch = "".join(f"<ChanStatus><chanNo>{c['ch']}</chanNo><enable>1</enable><online>{int(c['online'])}</online>"
+                         f"<record>{int(c['record'])}</record><recordStatus>0</recordStatus><signal>0</signal>"
+                         f"<linkNum>1</linkNum><bitRate>{c['bitrate']}</bitRate></ChanStatus>" for c in self.nvr_ch)
+            hd = "".join(f"<HDStatus><hdNo>{d['id']}</hdNo><status>{0 if d['status'] == 'ok' else 2}</status>"
+                         f"<volume>{d['cap_mb']}</volume><freeSpace>{d['free_mb']}</freeSpace></HDStatus>"
+                         for d in self.nvr_hdd)
+            return ('<?xml version="1.0" encoding="UTF-8"?><WorkingStatus version="2.0" '
+                    f'xmlns="http://www.hikvision.com/ver20/XMLSchema"><devStatus>0</devStatus>{ch}{hd}</WorkingStatus>')
+        if self.nvr == "hik" and path.startswith("/ISAPI/ContentMgmt/InputProxy/channels/status"):
+            items = "".join(f"<InputProxyChannelStatus><id>{c['ch']}</id><sourceInputPortDescriptor><ipAddress>"
+                            f"{c['ip']}</ipAddress></sourceInputPortDescriptor><online>{str(c['online']).lower()}"
+                            f"</online></InputProxyChannelStatus>" for c in self.nvr_ch)
+            return f'<InputProxyChannelStatusList xmlns="http://www.hikvision.com/ver20/XMLSchema">{items}</InputProxyChannelStatusList>'
+        if self.nvr == "dahua" and path.startswith("/cgi-bin/storageDevice.cgi"):
+            lines = []
+            for i, d in enumerate(self.nvr_hdd):
+                tot = d["cap_mb"] * 1024 * 1024
+                used = tot - d["free_mb"] * 1024 * 1024
+                lines += [f"list.info[{i}].Detail[0].IsError={'false' if d['status'] == 'ok' else 'true'}",
+                          f"list.info[{i}].Detail[0].TotalBytes={tot}.000000",
+                          f"list.info[{i}].Detail[0].UsedBytes={used}.000000",
+                          f"list.info[{i}].Name=/dev/sd{chr(97 + i)}",
+                          f"list.info[{i}].State={'Success' if d['status'] == 'ok' else 'Error'}"]
+            return "\r\n".join(lines) + "\r\n"
+        if self.nvr == "dahua" and path.startswith("/cgi-bin/LogicDeviceManager.cgi"):
+            return "\r\n".join(f"states[{i}].channel={c['ch'] - 1}\r\nstates[{i}].connectionState="
+                               f"{'Connected' if c['online'] else 'Unconnect'}" for i, c in enumerate(self.nvr_ch)) + "\r\n"
+        if self.nvr == "dahua" and path.startswith("/cgi-bin/configManager.cgi") and "RecordMode" in path:
+            return "\r\n".join(f"table.RecordMode[{c['ch'] - 1}].Mode={0 if c['record'] else 2}"
+                               for c in self.nvr_ch) + "\r\n"
+        return None
+
 
 class Handler(BaseHTTPRequestHandler):
     mock = None
@@ -333,6 +475,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, "OK\r\n", "text/plain")
         if self.path.startswith("/cgi-bin/admin/remotefocus.cgi") and m.kind == "vivotek":
             return self._send(200, "function='auto'\r\n", "text/plain")
+        body = m.nvr_get(self.path) if m.nvr else None
+        if body is not None:
+            return self._send(200, body, "application/xml" if body.startswith("<") else "text/plain")
         self._send(404, "Not Found", "text/plain")
 
 

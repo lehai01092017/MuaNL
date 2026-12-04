@@ -7,6 +7,17 @@
 - Sửa test giao diện chập chờn: đóng cửa sổ tách bỏ biến Tk ngay trên luồng chính (trước đây có lúc bị dọn trên
   luồng zoom quang -> "main thread is not in main loop").
 
+## Chưa phát hành (nhánh feat/phan-tich-luu-tru)
+- **Phân tích hệ thống** (tab Quét, `qc_analyze.py`, chỉ đọc): ONVIF, lệch giờ, từng luồng, snapshot, khác firmware;
+  đầu ghi Hikvision ISAPI / Dahua CGI đọc ổ cứng + trạng thái ghi từng kênh (`qc_nvr.py`). Xuất Excel.
+- **Tab Đường truyền & Lưu trữ** (`qc_storage.py`, `qc_tabs_more.py`): Mbps, GB/ngày, TB/tháng, số ổ theo RAID 0/1/5/6/10,
+  ngày lưu thực tế, khuyến nghị switch; lấy nhóm từ cài đặt thật của camera đã quét.
+- **Hình ảnh & Focus**: "Phục hồi bản gốc (trước lần chỉnh đầu)" + "Chọn bản sao lưu…".
+- **Live view**: chuột phải ô -> "Điều khiển PTZ…" (cửa sổ nổi, phím mũi tên, preset).
+- **Cài đặt video** (thẻ trong tab Xem & điều khiển): ONVIF Media2 (H.265) / Media1, giới hạn theo Options của camera,
+  nút Khuyến nghị, áp dụng nhiều camera, sao lưu + khôi phục. Camera giả hỗ trợ Media2 + API đầu ghi.
+- Selftest bước 23–27; camera giả khởi động nhanh (bỏ getfqdn ~4,5 s/lần).
+
 ## v2.2 – 04/12/2026
 - **Hãng thiết bị theo MAC**: dữ liệu IEEE MA-L/MA-M/MA-S (54.649 tiền tố, ngày 2026-12-04) trong `data/oui_db.txt.gz`
   (`tools/build_oui.py`, dự phòng Wireshark manuf), tra khớp tiền tố dài nhất (10.000 MAC ≈ 0,02 s);

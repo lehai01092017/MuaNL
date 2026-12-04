@@ -100,10 +100,31 @@ class App:
 
     # --- tab ---
     def build_tabs(self):
+        from qc_tabs_more import StorageTab
+        self.ptz_panels = {}
         self.tabs["imaging"] = ImagingTab(self)
         for name, cls in (("view", globals().get("ViewTab")), ("live", globals().get("LiveTab"))):
             if cls:
                 self.tabs[name] = cls(self)
+        self.tabs["storage"] = StorageTab(self)
+
+    def open_ptz(self, ip):
+        """Bảng PTZ nổi cho 1 camera (chuột phải ô Live view). Mở lại thì đưa lên trước."""
+        from qc_tabs_more import PtzPanel
+        p = self.ptz_panels.get(ip)
+        if p:
+            try:
+                p.top.deiconify()
+                p.top.lift()
+                return p
+            except tk.TclError:
+                pass
+        p = self.ptz_panels[ip] = PtzPanel(self, ip)
+        return p
+
+    def open_analysis(self, ips=None):
+        from qc_tabs_more import AnalysisWindow
+        return AnalysisWindow(self, ips if ips else self.store.ips())
 
     def visible(self, frame):
         try:
@@ -184,6 +205,8 @@ class App:
         save_settings({"fisheye": self.fisheye})
 
     def close(self):
+        for p in list(getattr(self, "ptz_panels", {}).values()):
+            p.close()
         self.restore_all_optical()
         for ctl in self.optical.values():
             ctl.close()                               # dừng thread lệnh zoom quang
@@ -368,9 +391,12 @@ class ImagingTab:
         self.b_read = ttk.Button(bf, text="⟳ Đọc từ camera", command=self.read_camera)
         self.b_apply = ttk.Button(bf, text="✔ Áp dụng cho 0 camera đã chọn", command=self.apply_checked)
         self.b_af = ttk.Button(bf, text="◎ Auto Focus 0 camera đã chọn", command=self.autofocus_checked)
-        self.b_restore = ttk.Button(bf, text="↶ Khôi phục", command=self.restore)
+        self.b_restore = ttk.Button(bf, text="↶ Khôi phục (trước lần chỉnh gần nhất)", command=self.restore)
+        self.b_original = ttk.Button(bf, text="⏮ Phục hồi bản gốc (trước lần chỉnh đầu)", command=self.restore_original)
+        self.b_pick = ttk.Button(bf, text="🗂 Chọn bản sao lưu…", command=self.pick_backup)
         self.b_xls = ttk.Button(bf, text="💾 Xuất Excel", command=self.export)
-        for i, b in enumerate([self.b_read, self.b_apply, self.b_af, self.b_restore, self.b_xls]):
+        for i, b in enumerate([self.b_read, self.b_apply, self.b_af, self.b_restore, self.b_original, self.b_pick,
+                               self.b_xls]):
             b.grid(row=i // 2, column=i % 2, sticky="ew", padx=2, pady=2)
         bf.columnconfigure(0, weight=1)
         bf.columnconfigure(1, weight=1)
@@ -551,6 +577,35 @@ class ImagingTab:
             return
         folder = backup_dir()
         self._batch(ips, lambda cam, info: O.restore_imaging(cam, info.get("vs_token"), folder), "Khôi phục")
+
+    def restore_original(self):
+        """Ghi lại bản sao lưu ĐẦU TIÊN của từng camera = cấu hình trước lần chỉnh đầu tiên bằng app."""
+        ips = self.checked_ips() or ([self.pointed_ip()] if self.pointed_ip() else [])
+        folder = backup_dir()
+        if not ips:
+            return self.v_status.set("Chọn camera trước.")
+        if not self.app.confirm("Phục hồi bản gốc", f"Ghi lại cấu hình hình ảnh GỐC (trước lần chỉnh đầu tiên bằng app) "
+                                                    f"cho {len(ips)} camera?"):
+            return
+
+        def fn(cam, info):
+            p = O.original_backup(cam.ip, folder)
+            if not p:
+                raise O.OnvifError("Chưa có bản sao lưu nào (chưa chỉnh bằng app)")
+            return O.restore_imaging(cam, info.get("vs_token"), folder, p).replace("Đã khôi phục", "Đã phục hồi bản gốc")
+        self._batch(ips, fn, "Phục hồi bản gốc")
+
+    def pick_backup(self):
+        from qc_tabs_more import backup_picker
+        ip = self.pointed_ip()
+        if not ip:
+            return self.v_status.set("Chọn một camera trong danh sách trước.")
+        folder = backup_dir()
+
+        def picked(path):
+            self._batch([ip], lambda cam, info: O.restore_imaging(cam, info.get("vs_token"), folder, path),
+                        "Ghi lại bản sao lưu")
+        return backup_picker(self.app, ip, picked)
 
     def export(self, path=None):
         ips = self.checked_ips() or [r["IP"] for r in self.table.visible()]
@@ -767,8 +822,15 @@ class ViewTab:
             self.grid.label.bind(f"<KeyPress-{k}>", lambda e, k=k: self._key_press(k))
             self.grid.label.bind(f"<KeyRelease-{k}>", lambda e, k=k: self._key_release(k))
 
-        right = ttk.Frame(pw, padding=(8, 0, 0, 0))
-        pw.add(right, weight=0)
+        right_outer = ttk.Frame(pw, padding=(8, 0, 0, 0))
+        pw.add(right_outer, weight=0)
+        from qc_tabs_more import VideoPanel
+        self.rnb = ttk.Notebook(right_outer)
+        self.rnb.pack(fill="both", expand=True)
+        right = ttk.Frame(self.rnb, padding=4)
+        self.rnb.add(right, text=" Điều khiển ")
+        self.video = VideoPanel(self.rnb, app)
+        self.rnb.add(self.video.frame, text=" Cài đặt video ")
         # --- PTZ ---
         self.ptz_box = ttk.LabelFrame(right, text="PTZ – giữ nút = di chuyển, nhả = dừng", padding=6)
         self.ptz_box.pack(fill="x")
@@ -868,6 +930,7 @@ class ViewTab:
             self.v_mount.set(F.MOUNTS.get(cfg.get("mount"), F.MOUNTS["ceiling"]))
             self.v_mode.set(F.MODE_LABEL.get(cfg.get("mode"), F.MODE_LABEL["1P"]))
         self.update_circle_fields()
+        self.video.set_camera(ip)
 
     def _cam(self):
         if not self.ip:

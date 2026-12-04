@@ -35,6 +35,12 @@ Tác giả: Hailm – hai.le@tnnsi.vn
      ô "Lọc theo dải" phía trên bảng để chỉ xem một dải. "Xuất Excel" xuất đúng thứ tự và bộ lọc đang xem.
    - Quét xong, các camera "OK" được tự đưa vào DANH SÁCH CAMERA DÙNG CHUNG cho 3 tab mới
      (mục 8–10). Danh sách được lưu lại, lần sau mở không cần quét lại.
+   - "🔍 Phân tích hệ thống" (sau khi quét): kiểm tra các thiết bị "OK" – CHỈ ĐỌC, không ghi gì xuống thiết bị:
+       kết nối/đăng nhập ONVIF, lệch giờ (>60 giây cảnh báo), từng luồng (mã hoá, độ phân giải, fps, bitrate
+       – cảnh báo fps cao, bitrate quá cao/thấp, chưa dùng H.265…), ảnh snapshot, cùng model khác firmware.
+       Đầu ghi Hikvision/Dahua: đọc thêm ổ cứng (dung lượng, trạng thái lỗi) và từng kênh (online, đang ghi hay không)
+       qua API HTTP của hãng. Màu dòng: xanh Đạt · cam Cảnh báo · đỏ Lỗi. Tick "Chỉ hiện cảnh báo / lỗi" để lọc,
+       "⟳ Kiểm lại", "💾 Xuất Excel" (có cột Khuyến nghị).
 
 3. TAB "PING DẢI IP"
    - Nhập dải IP, bấm "Ping": Online/Offline, phản hồi (ms), TB (ms), Mất (%), Gửi/Nhận, TTL, MAC, tên máy.
@@ -102,7 +108,9 @@ Tác giả: Hailm – hai.le@tnnsi.vn
      (ONVIF; Honeywell/Dahua và Vivotek có thêm lệnh riêng của hãng). Ống kính cố định báo "Không hỗ trợ".
    - Focus − / + và Zoom − / +: GIỮ nút = chạy liên tục, NHẢ = dừng (camera đang trỏ).
    - AN TOÀN: trước MỌI lần ghi, cấu hình cũ được sao lưu vào %APPDATA%\QuetCamera\backup\<IP>_<ngày_giờ>.xml.
-     "↶ Khôi phục" ghi lại bản sao lưu gần nhất cho các camera đã chọn.
+     "↶ Khôi phục (trước lần chỉnh gần nhất)" ghi lại bản sao lưu gần nhất cho các camera đã chọn.
+     "⏮ Phục hồi bản gốc (trước lần chỉnh đầu)" ghi lại bản sao lưu CŨ NHẤT = thông số ban đầu của camera.
+     "🗂 Chọn bản sao lưu…" (camera đang trỏ): danh sách mọi bản sao lưu theo thời gian, xem thông số chính, chọn bản để ghi lại.
    - "💾 Xuất Excel": thông số hiện tại của các camera đã chọn (không chọn = tất cả).
    - Tài khoản ONVIF cần quyền Operator/Admin mới ghi được.
 
@@ -116,6 +124,20 @@ Tác giả: Hailm – hai.le@tnnsi.vn
        1O gốc · 1P panorama 360° · 2P hai nửa 180° · 4R 4 vùng · 1O3R gốc + 3 vùng
      App tự dò tâm và bán kính vòng tròn ảnh; sai thì sửa tay ô Tâm X / Y / Bán kính hoặc bấm "Tự dò".
      Trên vùng R: KÉO CHUỘT = đổi hướng nhìn, CUỘN CHUỘT = zoom ảo. Thiết lập lưu theo từng IP.
+   - Thẻ "Cài đặt video" (bên phải, cạnh thẻ Điều khiển): đọc và chỉnh từng luồng (Luồng chính/phụ/thứ 3):
+     Mã hoá (H.264/H.265), Độ phân giải, Kiểu bitrate (CBR/VBR), Chất lượng, Tốc độ khung hình, Bitrate tối đa, GOP.
+     Các lựa chọn lấy đúng theo khả năng camera. "★ Khuyến nghị": luồng chính độ phân giải cao nhất, chất lượng cao,
+     10–15 fps, 1–4 Mbps theo số megapixel (H.265 nếu có, VBR); luồng phụ ~640 ngang, 10 fps, 512 kbps.
+     "✔ Áp dụng" / "Áp dụng cho camera khác…": trước khi ghi, cấu hình video cũ được sao lưu
+     (backup\<IP>_video_<ngày_giờ>.json); "↶ Khôi phục" ghi lại bản sao lưu video gần nhất.
+
+9b. TAB "ĐƯỜNG TRUYỀN & LƯU TRỮ" – tính băng thông và ổ cứng
+   - Nhóm camera: số lượng, độ phân giải, mã hoá, fps, chất lượng, giờ ghi/ngày, % thời gian có chuyển động
+     (ghi theo chuyển động) -> bitrate ước tính (sửa tay được). "⤓ Lấy từ camera đã quét" lấy đúng cài đặt thật.
+   - Thiết lập: số ngày lưu (nút nhanh 7/15/30/60/90), RAID (không RAID / RAID 1 / 5 / 6 / 10), dung lượng mỗi ổ,
+     % dự phòng, số khe ổ tối đa, số người xem từ xa.
+   - Kết quả: tổng Mbps, GB/ngày, TB/tháng, dung lượng cần, SỐ Ổ CỨNG (đã trừ ~7% định dạng và phần RAID),
+     số ngày thực tế lưu được, khuyến nghị switch/uplink; bảng so sánh các mức RAID. "💾 Xuất Excel".
 
 10. TAB "LIVE VIEW" – xem nhiều camera, nhiều màn hình, zoom bằng chuột
    - Lưới 1 · 4 · 8 (1 lớn + 7 nhỏ) · 16 · 32 (8×4) · 64 (8×8). Từ 9 ô trở lên tự dùng LUỒNG PHỤ cho nhẹ máy.

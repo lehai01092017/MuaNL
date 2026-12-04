@@ -25,7 +25,9 @@ NS_WSU = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-uti
 PW_DIGEST = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest"
 B64 = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary"
 
-SERVICE_NS = {NS_DEVICE: "device", NS_MEDIA: "media", NS_IMAGING: "imaging", NS_PTZ: "ptz"}
+NS_MEDIA2 = "http://www.onvif.org/ver20/media/wsdl"
+
+SERVICE_NS = {NS_DEVICE: "device", NS_MEDIA: "media", NS_IMAGING: "imaging", NS_PTZ: "ptz", NS_MEDIA2: "media2"}
 
 
 class OnvifError(Exception):
@@ -372,6 +374,272 @@ def parse_move_options(xml):
     return out
 
 
+# ---------------------------------------------------------------- cài đặt video (encoder)
+STREAM_NAMES = ["Luồng chính", "Luồng phụ", "Luồng 3", "Luồng 4"]
+ENC_LABEL = {"H264": "H.264", "H265": "H.265", "JPEG": "MJPEG", "MPEG4": "MPEG4"}
+FPS_STEPS = [1, 2, 3, 5, 6, 8, 10, 12, 15, 20, 25, 30, 50, 60]
+
+
+def _norm_enc(s):
+    s = (s or "").upper().replace(".", "").replace("-", "")
+    return {"HEVC": "H265", "AVC": "H264", "MJPEG": "JPEG"}.get(s, s)
+
+
+def parse_encoder(el, api):
+    """Một phần tử Configurations (Media1 hoặc Media2) -> dict chuẩn hoá + XML gốc để ghi lại."""
+    res, rc = child(el, "Resolution"), child(el, "RateControl")
+    c = {"api": api, "token": el.get("token", ""), "name": text(el, "Name"),
+         "encoding": _norm_enc(text(el, "Encoding")),
+         "width": num(text(res, "Width")) or 0, "height": num(text(res, "Height")) or 0,
+         "quality": num(text(el, "Quality")), "fps": num(text(rc, "FrameRateLimit")),
+         "bitrate": num(text(rc, "BitrateLimit")), "cbr": None, "gov": None,
+         "_xml": ET.tostring(el, encoding="unicode")}
+    if api == "media2":
+        cbr = (rc.get("ConstantBitRate") if rc is not None else None) or ""
+        c["cbr"] = cbr.lower() == "true" if cbr else False
+        c["gov"] = num(el.get("GovLength"))
+    else:
+        c["gov"] = num(text(child(el, "H264"), "GovLength"))
+    return c
+
+
+def _fps_list(lo, hi):
+    lo, hi = lo or 1, hi or 30
+    vals = [v for v in FPS_STEPS if lo <= v <= hi]
+    return sorted(set(vals + [hi]))
+
+
+def parse_encoder_options(root, api):
+    """{encoding: {res: [(w,h)], quality: (min,max), fps: [..], bitrate: (min,max)|None, gov, cbr: bool}}."""
+    out = {}
+
+    def rng(el):
+        r = _range(el)
+        return (r["min"], r["max"]) if r else None
+
+    def resl(el):
+        return [(num(text(r, "Width")) or 0, num(text(r, "Height")) or 0) for r in children(el, "ResolutionsAvailable")]
+
+    if api == "media2":
+        for o in findall(root, "Options"):
+            enc = _norm_enc(text(o, "Encoding"))
+            if not enc:
+                continue
+            fr = [num(x) for x in (o.get("FrameRatesSupported") or "").split() if num(x)]
+            gl = [num(x) for x in (o.get("GovLengthRange") or "").split() if num(x) is not None]
+            out[enc] = {"res": resl(o), "quality": rng(child(o, "QualityRange")),
+                        "fps": sorted(set(fr)) or _fps_list(1, 30), "bitrate": rng(child(o, "BitrateRange")),
+                        "gov": (gl[0], gl[-1]) if len(gl) >= 2 else None,
+                        "cbr": (o.get("ConstantBitRateSupported") or "").lower() == "true"}
+        return out
+    o = find(root, "Options")
+    if o is None:
+        return out
+    q = rng(child(o, "QualityRange"))
+    ext = child(o, "Extension")
+    for enc in ("H264", "JPEG", "MPEG4"):
+        e = child(o, enc)
+        if e is None:
+            continue
+        fr = rng(child(e, "FrameRateRange")) or (1, 30)
+        br = rng(child(child(ext, enc), "BitrateRange")) if ext is not None else None
+        out[enc] = {"res": resl(e), "quality": q, "fps": _fps_list(*fr), "bitrate": br,
+                    "gov": rng(child(e, "GovLengthRange")), "cbr": False}
+    return out
+
+
+def _set_child(el, name, value, before=None):
+    c = child(el, name)
+    if c is None:
+        ns = el.tag.split("}")[0] + "}" if "}" in el.tag else ""
+        nsc = next((x.tag.split("}")[0] + "}" for x in el if "}" in x.tag), ns)
+        c = ET.Element(nsc + name)
+        idx = len(el)
+        if before:
+            for i, x in enumerate(el):
+                if _ln(x.tag) in before:
+                    idx = i
+                    break
+        el.insert(idx, c)
+    c.text = fmt(value) if not isinstance(value, str) else value
+    return c
+
+
+def build_encoder_xml(cfg, ch):
+    """Sửa thẳng trên XML gốc của cấu hình (giữ các trường camera tự có, đúng thứ tự schema)."""
+    ns = NS_MEDIA2 if cfg["api"] == "media2" else NS_MEDIA
+    el = ET.fromstring(cfg["_xml"])
+    el.tag = f"{{{ns}}}Configuration"
+    if "encoding" in ch:
+        _set_child(el, "Encoding", ch["encoding"])
+        if cfg["api"] == "media2" and el.get("Profile") and _norm_enc(ch["encoding"]) != cfg["encoding"]:
+            el.set("Profile", "Main")
+    res = child(el, "Resolution")
+    if res is not None:
+        if "width" in ch:
+            _set_child(res, "Width", int(ch["width"]))
+        if "height" in ch:
+            _set_child(res, "Height", int(ch["height"]))
+    if "quality" in ch and child(el, "Quality") is not None:
+        _set_child(el, "Quality", ch["quality"])
+    rc = child(el, "RateControl")
+    if rc is not None:
+        if "fps" in ch:
+            _set_child(rc, "FrameRateLimit", ch["fps"])
+        if "bitrate" in ch:
+            _set_child(rc, "BitrateLimit", int(ch["bitrate"]))
+        if "cbr" in ch and cfg["api"] == "media2":
+            rc.set("ConstantBitRate", "true" if ch["cbr"] else "false")
+    if "gov" in ch and ch["gov"]:
+        if cfg["api"] == "media2":
+            el.set("GovLength", str(int(ch["gov"])))
+        else:
+            h = child(el, "H264")
+            if h is not None:
+                _set_child(h, "GovLength", int(ch["gov"]))
+    if cfg["api"] == "media" and ch.get("encoding") == "H264" and child(el, "H264") is None:
+        h = ET.Element(f"{{{NS_TT}}}H264")
+        ET.SubElement(h, f"{{{NS_TT}}}GovLength").text = str(int(ch.get("gov") or 50))
+        ET.SubElement(h, f"{{{NS_TT}}}H264Profile").text = "Main"
+        idx = next((i for i, x in enumerate(el) if _ln(x.tag) in ("Multicast", "SessionTimeout")), len(el))
+        el.insert(idx, h)
+    return ET.tostring(el, encoding="unicode")
+
+
+def _nearest(values, target):
+    return min(values, key=lambda v: abs(v - target)) if values else target
+
+
+def recommend_encoder(cfg, opts, main=True):
+    """Thông số khuyến nghị (theo bảng hướng dẫn: chất lượng cao nhất, VBR, 10–15 fps, 1–2 Mbps luồng chính).
+    Trả dict changes chỉ gồm trường camera hỗ trợ."""
+    encs = list(opts) or [cfg["encoding"]]
+    enc = "H265" if "H265" in encs else ("H264" if "H264" in encs else cfg["encoding"])
+    o = opts.get(enc) or {}
+    ch = {"encoding": enc}
+    res = o.get("res") or []
+    if res:
+        if main:
+            w, h = max(res, key=lambda r: r[0] * r[1])
+        else:
+            near = [r for r in res if r[0] >= 640] or res
+            w, h = min(near, key=lambda r: r[0] * r[1])
+        ch["width"], ch["height"] = w, h
+    else:
+        w, h = cfg["width"], cfg["height"]
+    q = o.get("quality")
+    if q:
+        ch["quality"] = q[1] if main else round((q[0] + q[1]) / 2, 1)
+    fps = o.get("fps") or []
+    target = 15 if main else 10
+    ch["fps"] = max([v for v in fps if v <= target] or [_nearest(fps, target)]) if fps else target
+    mp = (w * h) / 1e6
+    kb = (1024 if mp <= 1.0 else 2048 if mp <= 2.2 else 3072 if mp <= 4.2 else 4096) if main else 512
+    if enc == "H265":
+        kb = max(256, int(kb * 0.75))
+    br = o.get("bitrate")
+    if br:
+        kb = int(min(max(kb, br[0]), br[1]))
+    ch["bitrate"] = kb
+    if cfg["api"] == "media2" and o.get("cbr") is not None:
+        ch["cbr"] = False                                    # VBR: ảnh tĩnh tiết kiệm, cảnh động vẫn nét
+    if o.get("gov"):
+        g = int(ch["fps"]) * 2
+        ch["gov"] = int(min(max(g, o["gov"][0]), o["gov"][1]))
+    return ch
+
+
+def check_encoder(cfg, main=True):
+    """So cấu hình đang chạy với khuyến nghị: [(mức, nội dung, khuyến nghị)] – mức 'warn' | 'ok'."""
+    out = []
+    fps, kb = cfg.get("fps") or 0, cfg.get("bitrate") or 0
+    mp = cfg["width"] * cfg["height"] / 1e6
+    if main and fps > 20:
+        out.append(("warn", f"{fps:g} fps", "Giảm về 12–15 fps: đủ mượt cho giám sát, giảm băng thông/HDD"))
+    if main and fps and fps < 8:
+        out.append(("warn", f"{fps:g} fps", "Dưới 8 fps dễ giật, nên 10–15 fps"))
+    hi = (1536 if mp <= 1.0 else 3072 if mp <= 2.2 else 5120 if mp <= 4.2 else 8192) if main else 1024
+    if kb and kb > hi * (0.75 if cfg["encoding"] == "H265" else 1):
+        out.append(("warn", f"{kb} kbps", f"Bitrate cao so với {cfg['width']}x{cfg['height']}: nên ≤ {hi} kbps"))
+    if main and kb and kb < 512 and mp >= 1.0:
+        out.append(("warn", f"{kb} kbps", "Bitrate thấp, hình dễ vỡ khi xem 1 ô lớn: nên 1–2 Mbps"))
+    if main and cfg["encoding"] == "JPEG":
+        out.append(("warn", "MJPEG", "Luồng chính MJPEG tốn băng thông, nên H.264/H.265"))
+    if not main and cfg["width"] > 1280:
+        out.append(("warn", f"{cfg['width']}x{cfg['height']}", "Luồng phụ nên ≤ 704x576 / 640x360 để xem nhiều ô"))
+    return out
+
+
+def backup_video(cam, cfgs, folder):
+    """Sao lưu cấu hình encoder vào backup/<ip>_video_<thời gian>.json. Trả về đường dẫn."""
+    import json
+    os.makedirs(folder, exist_ok=True)
+    ts = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+    path = os.path.join(folder, f"{cam.ip}_video_{ts}.json")
+    n = 1
+    while os.path.exists(path):
+        n += 1
+        path = os.path.join(folder, f"{cam.ip}_video_{ts}_{n}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump([{k: c[k] for k in ("api", "token", "stream", "_xml") if k in c} for c in cfgs], f,
+                  ensure_ascii=False, indent=1)
+    return path
+
+
+def video_backups(ip, folder):
+    return sorted(glob.glob(os.path.join(folder, f"{glob.escape(ip)}_video_*.json")), key=os.path.getmtime)
+
+
+def apply_video(cam, cfg, changes, folder):
+    """Sao lưu tất cả encoder -> kiểm theo Options -> ghi encoder `cfg`."""
+    allc = cam.video_encoders()
+    backup_video(cam, allc, folder)
+    cur = next((c for c in allc if c["token"] == cfg["token"]), cfg)
+    try:
+        opts = cam.video_encoder_options(cur)
+    except OnvifError:
+        opts = {}
+    notes, ok = [], dict(changes)
+    enc = _norm_enc(ok.get("encoding", cur["encoding"]))
+    o = opts.get(enc)
+    if opts and o is None:
+        raise NotSupported(f"Camera không hỗ trợ {ENC_LABEL.get(enc, enc)} cho {cur.get('stream', '')}")
+    if o:
+        if ("width" in ok or "encoding" in ok) and o.get("res"):
+            wh = (int(ok.get("width", cur["width"])), int(ok.get("height", cur["height"])))
+            if wh not in [(int(a), int(b)) for a, b in o["res"]]:
+                raise NotSupported(f"Độ phân giải {wh[0]}x{wh[1]} không có trong danh sách camera hỗ trợ")
+        for k in ("quality", "bitrate"):
+            r = o.get(k)
+            if k in ok and r and not (r[0] - 1e-9 <= float(ok[k]) <= r[1] + 1e-9):
+                notes.append(f"{k} {ok[k]} ngoài dải [{fmt(r[0])}–{fmt(r[1])}], bỏ qua")
+                ok.pop(k)
+        if "cbr" in ok and not o.get("cbr"):
+            ok.pop("cbr")
+    cam.set_video_encoder(cur, ok)
+    return "OK" + (f" ({'; '.join(notes)})" if notes else "")
+
+
+def restore_video(cam, folder, path=None):
+    """Ghi lại cấu hình encoder từ bản sao lưu (mặc định bản gần nhất)."""
+    import json
+    path = path or (video_backups(cam.ip, folder) or [None])[-1]
+    if not path:
+        raise OnvifError("Chưa có bản sao lưu cài đặt video của camera này")
+    with open(path, encoding="utf-8") as f:
+        saved = json.load(f)
+    failed = []
+    for c in saved:
+        ns = NS_MEDIA2 if c["api"] == "media2" else NS_MEDIA
+        el = ET.fromstring(c["_xml"])
+        el.tag = f"{{{ns}}}Configuration"
+        try:
+            cam.set_video_encoder(c, xml=ET.tostring(el, encoding="unicode"))
+        except OnvifError as e:
+            failed.append(f"{c.get('stream') or c['token']}: {e}")
+    return f"Đã khôi phục video ({os.path.basename(path)})" + (f", lỗi: {'; '.join(failed)}" if failed else "")
+
+
 # ---------------------------------------------------------------- camera
 class Camera:
     """Một camera ONVIF. `services` = {device, media, imaging, ptz: XAddr}."""
@@ -611,6 +879,47 @@ class Camera:
         self.call("ptz", f'<RemovePreset xmlns="{NS_PTZ}"><ProfileToken>{escape(profile)}</ProfileToken>'
                          f"<PresetToken>{escape(token)}</PresetToken></RemovePreset>")
 
+    # --- Cài đặt video (encoder) ---
+    def _media_api(self):
+        """'media2' nếu camera có Media2 (H.265, CBR/VBR), không thì 'media'. Camera lưu từ bản cũ chưa có
+        địa chỉ media2 thì dò dịch vụ một lần."""
+        if "media2" not in self.services and not getattr(self, "_rediscovered", False):
+            self._rediscovered = True
+            try:
+                self.discover()
+            except AuthError:
+                raise
+            except Exception:
+                pass
+        return "media2" if self.services.get("media2") else "media"
+
+    def video_encoders(self):
+        """Danh sách cấu hình encoder, sắp từ độ phân giải lớn -> nhỏ (luồng chính, luồng phụ, luồng 3…)."""
+        api = self._media_api()
+        ns = NS_MEDIA2 if api == "media2" else NS_MEDIA
+        r = parse_xml(self.call(api, f'<GetVideoEncoderConfigurations xmlns="{ns}"/>'))
+        out = [parse_encoder(c, api) for c in findall(r, "Configurations")]
+        out.sort(key=lambda c: -(c["width"] * c["height"]))
+        for i, c in enumerate(out):
+            c["stream"] = STREAM_NAMES[i] if i < len(STREAM_NAMES) else f"Luồng {i + 1}"
+        return out
+
+    def video_encoder_options(self, cfg):
+        api = cfg["api"]
+        ns = NS_MEDIA2 if api == "media2" else NS_MEDIA
+        r = parse_xml(self.call(api, f'<GetVideoEncoderConfigurationOptions xmlns="{ns}"><ConfigurationToken>'
+                                     f'{escape(cfg["token"])}</ConfigurationToken></GetVideoEncoderConfigurationOptions>'))
+        return parse_encoder_options(r, api)
+
+    def set_video_encoder(self, cfg, changes=None, xml=None):
+        """Ghi cấu hình encoder. changes: {encoding, width, height, quality, fps, bitrate, cbr, gov}.
+        xml: ghi nguyên văn một cấu hình đã sao lưu (khôi phục)."""
+        api = cfg["api"]
+        ns = NS_MEDIA2 if api == "media2" else NS_MEDIA
+        body = xml if xml is not None else build_encoder_xml(cfg, changes or {})
+        tail = "" if api == "media2" else "<ForcePersistence>true</ForcePersistence>"
+        self.call(api, f'<SetVideoEncoderConfiguration xmlns="{ns}">{body}{tail}</SetVideoEncoderConfiguration>')
+
     # --- HTTP/CGI ---
     def http_get(self, path_or_url, timeout=None):
         url = path_or_url if "://" in path_or_url else f"http://{self.ip}:{self.web_port}{path_or_url}"
@@ -657,8 +966,21 @@ def apply_imaging(cam, vs, changes, backup_folder):
     return "OK" + (f" ({'; '.join(notes)})" if notes else "")
 
 
-def restore_imaging(cam, vs, backup_folder):
-    path = latest_backup(cam.ip, backup_folder)
+def imaging_backups(ip, folder):
+    """Các bản sao lưu hình ảnh của camera, cũ -> mới: [(đường dẫn, thời điểm)]."""
+    files = sorted(glob.glob(os.path.join(folder, f"{glob.escape(ip)}_*.xml")), key=os.path.getmtime)
+    return [(p, dt.datetime.fromtimestamp(os.path.getmtime(p))) for p in files]
+
+
+def original_backup(ip, folder):
+    """Bản sao lưu đầu tiên = cấu hình trước lần chỉnh đầu tiên bằng app."""
+    b = imaging_backups(ip, folder)
+    return b[0][0] if b else None
+
+
+def restore_imaging(cam, vs, backup_folder, path=None):
+    """Ghi lại cấu hình hình ảnh từ bản sao lưu `path` (mặc định: bản gần nhất)."""
+    path = path or latest_backup(cam.ip, backup_folder)
     if not path:
         raise OnvifError("Chưa có bản sao lưu của camera này")
     with open(path, encoding="utf-8") as f:

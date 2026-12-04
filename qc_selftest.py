@@ -140,6 +140,11 @@ class Runner:
             self.app.close()
         except Exception:
             pass
+        for m in getattr(self, "extra_mocks", []):
+            try:
+                m.stop()
+            except Exception:
+                pass
         self.root.destroy()
 
     # --- tiện ích chờ ---
@@ -559,3 +564,128 @@ class Runner:
         expect(pu["rin"].v_count.get() == "2 dải, 3 địa chỉ", "dòng đếm: " + pu["rin"].v_count.get())
         expect(pu["rin"].b_excel.winfo_ismapped(), "không thấy nút Nạp IP từ Excel")
         yield 0.5
+
+    def step_23_phan_tich_he_thong(self):
+        """Phân tích: camera giả + 1 đầu ghi Hikvision giả (HDD lỗi, kênh mất kết nối, kênh không ghi)."""
+        from qc_mock import MockCamera
+        import qc_onvif as O
+        import qc_analyze as A
+        nvr = MockCamera(host="127.0.0.30", kind="fixed", nvr="hik", maker="Hikvision", model="DS-7608NI-K2").start()
+        self.extra_mocks = [nvr]
+        self.app.store.upsert(O.enrich(nvr.host, nvr.port, "admin", "test123", web_port=nvr.port, timeout=3))
+        self.app.nb.select(0)
+        w = self.app.open_analysis(self.app.store.ips())
+        self.extra_windows.append(w.top)
+        w.top.geometry("1250x620+20+40")
+        w.top.attributes("-topmost", True)
+        yield from self.wait_until(lambda: getattr(w, "left", 1) == 0, timeout=40, msg="phân tích chưa xong")
+        yield 0.5
+        rows = w.rows
+        expect(len({r["IP"] for r in rows}) >= len(self.mocks) + 1, "thiếu thiết bị trong kết quả phân tích")
+        expect(any(r["Hạng mục"] == "Luồng chính" for r in rows), "không có dòng Luồng chính")
+        hdd = [r for r in rows if r["IP"] == nvr.host and r["Hạng mục"] == "HDD"]
+        expect([r["Kết quả"] for r in hdd] == [A.OK, A.ERR], f"HDD đầu ghi: {[r['Kết quả'] for r in hdd]}")
+        expect(any(r["IP"] == nvr.host and r["Hạng mục"] == "Ghi hình" for r in rows), "thiếu cảnh báo kênh không ghi")
+        path = os.path.join(self.out, "phan_tich.xlsx")
+        w.export(path)
+        expect(os.path.exists(path), "không xuất được Excel phân tích")
+        self.shot_window = w.top
+
+    def step_24_luu_tru_raid(self):
+        for x in self.extra_windows:
+            try:
+                x.withdraw()
+            except Exception:
+                pass
+        t = self.app.tabs["storage"]
+        self.select_tab(t.frame)
+        t.set_groups([{"name": "Ngoài trời 4MP", "count": 24, "resolution": "4MP (2560x1440)", "codec": "H.265",
+                       "fps": 15, "quality": "Cao", "bitrate": 0, "hours": 24, "activity": 100},
+                      {"name": "Trong nhà 2MP", "count": 40, "resolution": "2MP 1080p (1920x1080)",
+                       "codec": "H.265+ (smart)", "fps": 12, "quality": "Trung bình", "bitrate": 0, "hours": 24,
+                       "activity": 60}])
+        t.v_days.set("30")
+        t.v_hdd.set("8")
+        t.v_raid.set("RAID 5")
+        yield 0.3
+        r = t.result
+        expect(r and r["cameras"] == 64 and r["disks"] and r["usable_tb"] >= r["need_tb"], f"kết quả tính: {r and r['disks']}")
+        expect("RAID 5" in t.v_result.get() and "TB" in t.v_result.get(), "khung kết quả trống")
+        expect(len(t.cmp.get_children()) == 5, "bảng so sánh RAID thiếu dòng")
+        path = os.path.join(self.out, "luu_tru.xlsx")
+        t.export(path)
+        expect(os.path.exists(path), "không xuất được Excel lưu trữ")
+        yield 0.3
+
+    def step_25_cai_dat_video(self):
+        t = self.app.tabs["view"]
+        self.select_tab(t.frame)
+        m = self.mock("motor")
+        t.list.selection_set(m.host)
+        t.rnb.select(t.video.frame)
+        v = t.video
+        yield from self.wait_until(lambda: t.ip == m.host and v.cur is not None and v.ip == m.host, timeout=20,
+                                   msg="không đọc được cài đặt video")
+        expect(v.v["res"].get() == "1280x720" and v.v["fps"].get() == "25", f"đọc sai: {v.v['res'].get()} {v.v['fps'].get()}")
+        v.recommend()
+        expect(v.v["encoding"].get() == "H.265" and v.v["fps"].get() == "15", "khuyến nghị chưa điền")
+        v.apply()
+        yield from self.wait_until(lambda: m.encoders["ve_main"]["fps"] == 15, timeout=15, msg="áp dụng chưa ghi xuống camera")
+        e = m.encoders["ve_main"]
+        expect((e["encoding"], e["w"], e["cbr"]) == ("H265", 1920, False), f"camera giả sau khi ghi: {e}")
+        yield from self.wait_until(lambda: v.cur and v.cur["fps"] == 15, timeout=10, msg="không đọc lại sau khi ghi")
+        yield 0.5
+
+    def step_26_khoi_phuc_video_ban_goc_hinh(self):
+        t = self.app.tabs["view"]
+        m = self.mock("motor")
+        t.video.restore()
+        yield from self.wait_until(lambda: m.encoders["ve_main"]["fps"] == 25, timeout=15, msg="Khôi phục video chưa xong")
+        expect(m.encoders["ve_main"]["encoding"] == "H264", "khôi phục video không trả chuẩn nén")
+        ti = self.app.tabs["imaging"]
+        self.select_tab(ti.frame)
+        ti.table.set_all(False)
+        ti.table.select_ip(m.host)
+        for val in (70, 80):                                   # chỉnh 2 lần -> bản gốc là 50
+            ti.params["Brightness"].set_value(val)
+            ti.params["Brightness"].apply.set(True)
+            ti.table.selection.ips = {m.host}
+            ti.apply_checked()
+            yield from self.wait_until(lambda: getattr(ti, "pending", 1) == 0, msg="Áp dụng chưa xong")
+            yield 1.1                                          # tên file sao lưu theo giây
+        expect(m.imaging["Brightness"] == 80, "chưa áp dụng độ sáng 80")
+        ti.restore_original()
+        yield from self.wait_until(lambda: getattr(ti, "pending", 1) == 0, msg="Phục hồi bản gốc chưa xong")
+        expect(m.imaging["Brightness"] == 50, f"phục hồi bản gốc: độ sáng {m.imaging['Brightness']}")
+        expect("bản gốc" in ti.results.get(m.host, ""), "kết quả: " + ti.results.get(m.host, ""))
+        w = ti.pick_backup()
+        self.extra_windows.append(w)
+        yield 0.4
+        expect(len(w.tv.get_children()) >= 3, "danh sách bản sao lưu thiếu")
+        expect("bản gốc" in str(w.tv.item("0", "values")), "dòng đầu phải là bản gốc")
+        self.shot_window = w
+
+    def step_27_ptz_chuot_phai_live(self):
+        for x in self.extra_windows:
+            try:
+                x.withdraw()
+            except Exception:
+                pass
+        t = self.app.tabs["live"]
+        self.select_tab(t.frame)
+        m = self.mock("fixed", ptz=True)
+        t.set_grid(4)
+        t.grid.assign(0, m.host)
+        p = self.app.open_ptz(m.host)
+        p.top.geometry("+700+200")
+        yield 0.5
+        yield from self.wait_until(lambda: p.preset_list, msg="bảng PTZ không tải preset")
+        m.clear()
+        p.press(1, 0)
+        yield 0.3
+        p.release()
+        yield from self.wait_until(lambda: "Stop" in m.actions(), msg="bảng PTZ: nhả nút không gửi Stop")
+        acts = m.actions()
+        expect(acts.index("ContinuousMove") < acts.index("Stop"), f"thứ tự lệnh: {acts}")
+        expect(self.app.open_ptz(m.host) is p, "mở lại phải dùng bảng đang mở")
+        self.shot_window = p.top

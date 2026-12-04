@@ -732,6 +732,10 @@ def run_gui(selftest_dir=None):
     b_sort = ttk.Button(btns, text="↺ Sắp theo IP")
     for i, b in enumerate([b_scan, b_stop, b_save, b_sort]):
         b.grid(row=i // 2, column=i % 2, padx=3, pady=2, sticky="ew")
+    b_analyze = ttk.Button(btns, text="🔍 Phân tích hệ thống",
+                           command=lambda: app.open_analysis(
+                               [r["IP"] for r in cam.rows if str(r.get("Trạng thái", "")).startswith("OK")]))
+    b_analyze.grid(row=2, column=0, columnspan=2, padx=3, pady=2, sticky="ew")
     filter_box1 = ttk.Frame(t1)
     filter_box1.pack(fill="x")
     cam = SortTable(t1, CAM_COLUMNS, globe=globe, widths={"IP": 150, "Dải": 110, "MAC": 140, "Hãng": 100, "Model": 140, "Firmware": 160,
