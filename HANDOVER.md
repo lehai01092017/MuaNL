@@ -15,6 +15,8 @@
   mỗi lúc + vạch mức âm (`qc_audio.py`, winmm qua ctypes); màn hình làm nguồn phát thì cửa sổ Live View không vào được.
   216 test + selftest 45/45 đạt; exe thử `dist_nguon_man_hinh`. Chưa thử: nhiều màn hình thật (máy này 1 màn hình,
   thử bằng QC_FAKE_MONITORS), Stereo Mix (máy này chưa bật). Anh nói "chưa tắt máy, cần sửa tiếp".
+  Thêm (05/12 tối): nhãn camera về IP như cũ, cắt tên dài; báo lỗi file video (OneDrive chưa tải về / không giải mã);
+  thanh tình trạng máy xuống đáy, 1 dòng, có GPU + Mạng (PDH). 222 test + selftest 45/45 đạt; exe `dist_nguon_man_hinh3`.
 
 ## Cập nhật
 - 05/12/2026 · nhánh `quet-camera` = `feat/phan-tich-luu-tru` (gộp thẳng; code 91059a8, bàn giao ed13de9 + commit này).

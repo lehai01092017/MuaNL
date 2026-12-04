@@ -1194,6 +1194,11 @@ class Runner:
         txt = " | ".join(p[0] for p in parts)
         expect(txt.startswith("CPU ") and "RAM " in txt and ":" in txt and "luồng" in txt, "thanh sức khoẻ: " + txt)
         expect(any("cảnh báo" in p[0] and p[1] == "crit" for p in parts), "thanh sức khoẻ phải báo luồng lỗi: " + txt)
+        expect("Mạng" in txt, "thanh sức khoẻ thiếu thông tin mạng: " + txt)
+        t.frame.update_idletasks()
+        hb = t.health_bar
+        expect(hb.winfo_y() + hb.winfo_height() >= t.frame.winfo_height() - 8 and hb.winfo_y() > t.pw.winfo_y(),
+               f"thanh sức khoẻ phải nằm dưới cùng (y={hb.winfo_y()}, khung cao {t.frame.winfo_height()})")
         expect(H.stream_line(st).count("·") >= 2, "dòng thông tin: " + H.stream_line(st))
         expect(H.status_badge(st)[0].startswith("● Đang phát ·") and "fps" in H.status_badge(st)[0],
                "nhãn tình trạng: " + H.status_badge(st)[0])

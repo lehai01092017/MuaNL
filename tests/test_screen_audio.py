@@ -68,6 +68,10 @@ def test_file_source_with_audio(tmp_path):
     assert A.audio_input({}, p) is None and A.audio_input({"kind": "dshow", "device": "Mic"}) == ("audio=Mic", "dshow")
     with pytest.raises(ValueError):
         S.make_source("file", str(tmp_path / "khong_co.mp4"))
+    bad = tmp_path / "hong.mp4"                                    # file hỏng / không phải video
+    bad.write_bytes(bytes(4096))
+    with pytest.raises(ValueError, match="FFmpeg|giải mã|không có hình"):
+        S.make_source("file", str(bad))
 
     class Quiet:                                                   # loa giả: không phát tiếng khi chạy test
         def __init__(self, v):

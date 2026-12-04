@@ -158,6 +158,46 @@ def source_id(kind, key):
     return f"url:{key}"
 
 
+CLOUD_ONLY = 0x400000 | 0x40000 | 0x1000        # RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE (OneDrive "chỉ trên mây")
+
+
+def check_video_file(path):
+    """Mở thử file video: đọc được không (OneDrive chưa tải về), có hình không, giải mã được không.
+    Lỗi -> ValueError với câu dễ hiểu."""
+    import os
+    try:
+        with open(path, "rb") as fh:
+            fh.read(16)
+    except OSError:
+        attrs = getattr(os.stat(path), "st_file_attributes", 0)
+        if attrs & CLOUD_ONLY:
+            raise ValueError("File chỉ nằm trên OneDrive (chưa tải về máy) – chuột phải file → "
+                             "'Always keep on this device' / 'Luôn giữ trên thiết bị này', chờ tải xong rồi thêm lại")
+        raise ValueError("Không đọc được file (đang bị chương trình khác khoá hoặc không có quyền)")
+    try:
+        import av
+    except ImportError:
+        return
+    try:
+        c = av.open(path, timeout=(5.0, 5.0))
+    except Exception as e:      # noqa: BLE001
+        raise ValueError(f"FFmpeg không mở được file: {str(e)[:120]}")
+    try:
+        if not c.streams.video:
+            raise ValueError("File không có hình (chỉ có tiếng)")
+        st = c.streams.video[0]
+        name = st.codec_context.name if st.codec_context else "?"
+        try:
+            for frame in c.decode(st):
+                frame.to_ndarray(format="bgr24")
+                return
+        except Exception as e:  # noqa: BLE001
+            raise ValueError(f"Không giải mã được hình (codec {name}): {str(e)[:100]}")
+        raise ValueError(f"Không giải mã được hình (codec {name}) – file hỏng hoặc chưa ghi xong")
+    finally:
+        c.close()
+
+
 def make_source(kind, url, name="", note=""):
     """Bản ghi cho CameraStore (main_uri = sub_uri = url) – Live view / Video Wall đọc như camera."""
     url = (url or "").strip()
@@ -167,6 +207,7 @@ def make_source(kind, url, name="", note=""):
         import os
         if not os.path.isfile(url):
             raise ValueError("Không thấy file video")
+        check_video_file(url)
         name = name or os.path.splitext(os.path.basename(url))[0]
         return {"ip": f"file:{url}", "kind": "source", "src_kind": "file", "maker": "Video", "model": name,
                 "main_uri": url, "sub_uri": url, "note": note, "audio": {"kind": "file"}, "status": "Nguồn video",

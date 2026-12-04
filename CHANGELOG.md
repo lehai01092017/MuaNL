@@ -4,7 +4,13 @@
 - **Live View – nguồn Video (file) và Màn hình máy tính**: quay 1 màn hình làm nguồn phát; chọn âm thanh (âm thanh
   Windows qua Stereo Mix hoặc sound card), video file lấy tiếng trong file; nghe tiếng 1 nguồn mỗi lúc + vạch mức âm.
   Màn hình đang làm nguồn phát: cửa sổ Live View không vào được (tách cửa sổ, F11, trải màn hình, kéo vào đều bị chặn).
-- Nhãn mỗi ô Live View / Video Wall: "Nguồn N: Tên của nguồn" ở góc trái trên (gộp số ô và tên; bỏ chữ "Ô N" ở dưới).
+- Nhãn góc trái trên mỗi ô: nguồn (OBS / webcam / video / màn hình) hiện "Nguồn N: Tên của nguồn"; camera hiện IP
+  như cũ (kèm main/sub). Tên dài tự cắt "…" cho vừa ô (cả nhãn tình trạng góc phải dưới).
+- Thêm nguồn Video: mở thử file trước khi thêm, báo rõ lỗi – file OneDrive chỉ nằm trên mây (chưa tải về máy),
+  file không có hình, file hỏng / không giải mã được.
+- Thanh tình trạng máy chuyển xuống dưới cùng tab Live view, gọn trên 1 dòng: CPU, RAM, App (CPU/RAM của QuetCamera),
+  **GPU %**, **Mạng ↓↑** (bộ đếm hiệu năng Windows – PDH), ổ đĩa %, số luồng + tổng tốc độ, cảnh báo luồng.
+  Bỏ dòng mô tả "Cuộn chuột…" ở dưới lưới.
 - Góc phải dưới mỗi ô luôn hiện tình trạng kết nối + tốc độ luồng: "● Đang phát · 2,35 Mbps · 15 fps" (xanh),
   "● Đang kết nối…" / "● Không có hình mới N s" (vàng), "● Mất kết nối (lần N)" (đỏ).
 - Nguồn Video chọn được nhiều loại file: mp4, m4v, mkv, avi, mov, ts, m2ts, mts, flv, wmv, asf, webm, mpg, mpeg, vob,

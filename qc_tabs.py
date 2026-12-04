@@ -1488,16 +1488,12 @@ class LiveTab:
         right = ttk.Frame(pw)
         pw.add(right, weight=1)
         self.grid = L.make_live_grid(tk)(right, app, grid=4, on_change=self._grid_changed)
-        ttk.Label(self.frame, text="Cuộn chuột: zoom số (Ctrl+cuộn = zoom quang). Nhấp đúp ô = phóng to 1×1: cuộn = zoom quang "
-                                   "trước, hết quang thì zoom số đến ×20 (Shift = chỉ số); kéo chuột = di chuyển; phím 0 = bỏ zoom. "
-                                   "Chuột phải ô: đổi camera, luồng, mắt cá, zoom quang. Từ 9 ô tự dùng luồng phụ.",
-                  foreground="#555", wraplength=1200, justify="left").pack(anchor="w", pady=(4, 0))
         # F11/Esc: chỉ của cửa sổ chính (KHÔNG bind_all – cửa sổ tách tự bắt phím của nó)
         app.root.bind("<F11>", lambda e: self.on_f11(app.root) if app.visible(self.frame) else None)
         app.root.bind("<Escape>", lambda e: self.on_esc(app.root) if app.visible(self.frame) else None)
         init_sash(pw, 0.2)
         if self.v_health.get():
-            self.health_bar.pack(fill="x", pady=(0, 4), before=self.pw)
+            self._pack_health()
         self._drag = None
         self.refresh_layouts()
         state = app.cfg.get("last_state")
@@ -1723,12 +1719,39 @@ class LiveTab:
     def _toggle_health(self):
         from qc_store import save_settings
         if self.v_health.get():
-            before = self.wall_bar if self.wall_bar.winfo_ismapped() else self.pw
-            self.health_bar.pack(fill="x", pady=(0, 4), before=before)
+            self._pack_health()
             self.update_health()
         else:
             self.health_bar.pack_forget()
         save_settings({"live_health": self.v_health.get()})
+
+    def _flow_health(self, n):
+        """Thanh tình trạng máy chỉ 1 dòng: mục nào không đủ chỗ thì cắt '…', các mục sau đó ẩn."""
+        import tkinter.font as tkfont
+        import qc_liveview as L
+        width = max(self.health_bar.winfo_width(), self.frame.winfo_width()) - 16
+        f = tkfont.Font(font=("Segoe UI", 9, "bold"))
+        x = 0
+        for lb in self.health_lbls:
+            lb.pack_forget()
+        for lb in self.health_lbls[:n]:
+            txt = lb.cget("text")
+            room = width - x - 14
+            if width > 50 and f.measure(txt) > room:
+                txt = L.fit_text(txt, room, f.measure)
+                if not txt:
+                    break
+                lb.configure(text=txt)
+            lb.pack(side="left", padx=(0, 14))
+            x += f.measure(txt) + 14
+            if width > 50 and x >= width:
+                break
+
+    def _pack_health(self):
+        """Thanh tình trạng máy nằm dưới cùng tab (xếp trước mọi phần khác để không bị che khi cửa sổ nhỏ)."""
+        others = [w for w in self.frame.pack_slaves() if w is not self.health_bar]
+        kw = {"before": others[0]} if others else {}
+        self.health_bar.pack(side="bottom", fill="x", pady=(4, 0), **kw)
 
     def stream_totals(self):
         """(số luồng, tổng kbps, số luồng có cảnh báo, [(tên, cảnh báo)])."""
@@ -1761,13 +1784,13 @@ class LiveTab:
         color = {"ok": "#1E7B34", "warn": "#B9770E", "crit": "#C0392B", "?": "#555"}
         while len(self.health_lbls) < len(parts):
             lb = tk.Label(self.health_bar, bg="#F3F5F7", font=("Segoe UI", 9, "bold"))
-            lb.pack(side="left", padx=(0, 14))
             self.health_lbls.append(lb)
         for i, lb in enumerate(self.health_lbls):
             if i < len(parts):
                 lb.configure(text=parts[i][0], fg=color.get(parts[i][1], "#333"))
             else:
                 lb.configure(text="")
+        self._flow_health(len(parts))
         self.health_parts = parts
         return parts
 
