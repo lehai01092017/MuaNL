@@ -1,37 +1,39 @@
 # HANDOVER – QuetCamera
 
-## Nhánh đang làm: `feat/phan-tich-luu-tru` (KHÔNG gộp vào `quet-camera` khi anh chưa duyệt – push `quet-camera` = máy công ty tự cập nhật)
+## Tóm tắt (cho anh)
+- Đã gộp toàn bộ việc của nhánh `feat/phan-tich-luu-tru` vào `quet-camera` ngày 05/12/2026 → GitHub Actions build bản 1.x,
+  các máy công ty tự cập nhật. Gồm: phân tích hệ thống + sửa cảnh báo + đồng bộ giờ, tab Đường truyền & Lưu trữ,
+  cài đặt video, phục hồi bản gốc hình ảnh, PTZ chuột phải, tab Ping và Tìm kiếm (bắt & lọc gói tin), Live view
+  (Video Wall, bố cục lưới phổ biến, ô giữ chỗ, cập nhật bố cục, nguồn OBS / Webcam, thông tin camera + sức khoẻ máy).
+- Chưa thử trên thiết bị thật: API HDD Hikvision/Dahua, ghi encoder, đặt giờ/NTP, OBS thật + mediamtx, Npcap.
+- Cần anh quyết: có làm NDI không (cần NDI Runtime trên máy).
 
-### Đã xong, đã push (commit 8c4aed6)
-Phân tích hệ thống (chỉ đọc) + API đầu ghi Hikvision/Dahua, tab Đường truyền & Lưu trữ, cài đặt video, phục hồi bản gốc hình ảnh,
-PTZ chuột phải Live view. Exe thử: `dist_phan_tich_luu_tru\QuetCamera.exe` (selftest 27/27).
+## Cập nhật
+- 05/12/2026 · nhánh `quet-camera` = `feat/phan-tich-luu-tru` (gộp thẳng; code 91059a8, bàn giao ed13de9 + commit này).
+- Kiểm tra: `python -m pytest -q -p no:cacheprovider` → 209 đạt, 1 bỏ qua (webcam thật, cần `QC_TEST_WEBCAM=1`);
+  `python QuetCamera.py --selftest <thư mục>` → 42/42 bước đạt. Exe build thử nằm trong `dist_*` (không commit).
 
-### Xong (04/12/2026, tối): nút "Sửa cảnh báo" + "Đồng bộ giờ" trong cửa sổ Phân tích
-- `qc_fix.py` (TimeSource pc/device/ntp, sntp_query, sync_time, plan_fixes, apply_fix), `qc_onvif` get/set time + NTP,
-  `qc_tabs_more`: `CheckTree`, `TimeSourceFrame`, `SyncTimeDialog`, `FixDialog`; selftest bước 30–31.
-- Chạy riêng: `$env:QC_SELFTEST_ONLY="phan_tich,sua_canh_bao,dong_bo_gio"; python QuetCamera.py --selftest <thư mục>`.
+## Đang làm dở
+- Không có. Mọi việc trong phiên đã commit + push.
 
-### Việc tiếp theo (chưa làm)
-- Thử trên thiết bị thật (đặt giờ/NTP qua ONVIF, ghi encoder, API HDD Hikvision/Dahua) trước khi đề xuất gộp vào `quet-camera`.
+## Việc kế tiếp
+1. Xem kết quả GitHub Actions của lần push `quet-camera` (build + pytest + selftest trên runner Windows).
+2. Thử thật ở công ty: OBS Virtual Camera, OBS → mediamtx (SRT 8890 / RTMP 1935, đọc RTSP 8554), Npcap (thẻ Bắt & lọc gói tin),
+   đồng bộ giờ + sửa cảnh báo trên 1–2 camera / đầu ghi thử trước.
+3. NDI (nếu anh duyệt) – cần NDI Runtime; làm thành nguồn mới trong `qc_sources.py`.
 
-### Xong thêm (04/12/2026)
-- Hộp "Áp dụng cho camera khác" (tab Xem & điều khiển → Cài đặt video): lọc theo loại, tick từng cái / tất cả
-  (`qc_tabs_more.pick_cameras`, `tests/test_pick_cameras.py`, selftest bước 28–29). Toàn bộ 146 test + selftest 29/29 đạt.
-- Quy tắc Claude chung: `scripts/quy-tac-claude/` – máy công ty chạy
-  `powershell -ExecutionPolicy Bypass -File scripts\quy-tac-claude\cai-dat.ps1` một lần.
+## Lưu ý và bẫy
+- `quet-camera` là nhánh phát hành: push vào là máy công ty tự cập nhật. Việc mới làm trên nhánh riêng, chỉ gộp khi anh bảo.
+- Commit: add từng file, message qua file + `git commit -F`; PowerShell làm hỏng nháy kép trong `-m`.
+- Sửa file bằng script Python trong heredoc: chuỗi có `\n` dễ bị lệch → dùng công cụ Edit cho đoạn có `\n`.
+- Exe đang mở thì PyInstaller không ghi đè được (`PermissionError` khi xoá exe cũ) → build ra `--distpath` mới, không tắt app của anh.
+- PyAV đi kèm KHÔNG có SRT; RTMP đọc được nhưng không dùng `fflags=nobuffer` (gây I/O error). Webcam / OBS VirtualCam đọc
+  bằng `dshow:video=<tên>`; liệt kê thiết bị qua log `list_devices` của PyAV.
+- Selftest chạy riêng vài bước: `$env:QC_SELFTEST_ONLY="video_wall,giu_cho"` (bước 01 luôn chạy). Selftest KHÔNG tự bật webcam
+  (`QC_SELFTEST_WEBCAM=1` mới bật).
+- Sức khoẻ máy dùng Windows API qua ctypes (`qc_health.py`) – không cài psutil.
+- Notion: chưa có công cụ Notion trong phiên này nên chưa đồng bộ; trang Notion của dự án chưa ghi link ở đây.
 
-### Xong thêm (05/12/2026) – đều trên nhánh này, exe mới nhất: dist_nguon_obs\QuetCamera.exe (selftest 39/39)
-- Tab "Ping và Tìm kiếm": thẻ Bắt & lọc gói tin (`qc_capture.py`, `qc_tabs_capture.py`) – Npcap hoặc Nghe + Dò.
-- Live view: Video Wall (`wall_*` trong qc_liveview), ô giữ chỗ (`holds`), thêm nhiều camera, nút Cập nhật bố cục,
-  chọn lưới bằng ô thả xuống, ô active nổi trên khi sửa Wall.
-- Nguồn video OBS / Webcam / URL (`qc_sources.py`): DirectShow (webcam, OBS VirtualCam), OBS -> mediamtx (SRT/RTMP), URL.
-- Tab Lưu trữ: bấm 1 lần vào ô để sửa nhóm.
-
-### Việc tiếp theo (chưa làm)
-- NDI (cần NDI Runtime) – anh hẹn làm sau.
-- Thử thật: OBS VirtualCam + mediamtx với OBS thật; Npcap; đặt giờ/NTP, encoder, API HDD trên thiết bị thật.
-- Chạy selftest webcam thật: `$env:QC_SELFTEST_WEBCAM="1"` (pytest: `QC_TEST_WEBCAM=1`).
-
-### Ghi chú
-- Commit: add từng file, message qua file + `git commit -F`; không commit `dist*`.
-- Chưa kiểm thiết bị thật: API Hikvision/Dahua, ghi encoder, đặt giờ/NTP qua ONVIF.
+## File cần đọc trước
+`CHANGELOG.md` (mục v2.3), `HUONG_DAN.txt`, `RULES.md`, `qc_selftest.py` (danh sách bước), `qc_liveview.py` (lưới, Video Wall),
+`qc_sources.py`, `qc_capture.py`, `qc_fix.py`, `scripts/quy-tac-claude/` (quy tắc Claude cho máy công ty: chạy `cai-dat.ps1` 1 lần).
