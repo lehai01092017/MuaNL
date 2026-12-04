@@ -1,0 +1,7 @@
+{
+ "version": "1.24",
+ "notes": "Âm thanh: máy không có loa vẫn đo mức âm (không treo); test loa bỏ qua khi không có thiết bị (máy build GitHub)",
+ "size": 90682926,
+ "sha256": "eec45e4192db514a50cf16344f23279046721b0be99f44ae761fec40742166f3",
+ "url": "https://raw.githubusercontent.com/lehai01092017/MuaNL/60b64c4c3358a3f70cef2f864497fa2a1baa14d7/QuetCamera.exe"
+}
