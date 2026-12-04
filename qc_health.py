@@ -211,6 +211,28 @@ def stream_warnings(st):
     return w
 
 
+def status_badge(st, small=False):
+    """Nhãn góc phải dưới mỗi ô: (chữ, mức 'ok' | 'warn' | 'crit').
+    OK: '● Đang phát · 2,35 Mbps · 15 fps'; mất kết nối: '● Mất kết nối (lần 3)'; đang kết nối: '● Đang kết nối…'."""
+    if not st:
+        return "", "?"
+    status, age = st.get("status"), st.get("age")
+    if status == "Mất kết nối" or (age is not None and age > 6 and status != "OK"):
+        return "● Mất kết nối" + (f" (lần {st['reconnects']})" if st.get("reconnects") else ""), "crit"
+    if age is None or status == "Đang kết nối":
+        return "● Đang kết nối…", "warn"
+    if status == "Tạm dừng":
+        return "● Tạm dừng", "warn"
+    if age > 5:
+        return f"● Không có hình mới {age:.0f} s", "warn"
+    rate = fmt_rate(st.get("kbps")) if st.get("kbps") is not None else ""
+    fps = f"{st['fps']:.0f} fps" if st.get("fps") else ""
+    if small:
+        return "● " + (rate or fps or "OK"), "ok"
+    lv = "warn" if (st.get("fps") or 0) and st["fps"] < 5 else "ok"
+    return "● Đang phát" + "".join(f" · {x}" for x in (rate, fps) if x), lv
+
+
 def stream_line(st):
     """'H.264 1920×1080 · 15 fps · 2,35 Mbps' – dòng thông tin cơ bản."""
     if not st:

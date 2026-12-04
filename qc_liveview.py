@@ -1623,6 +1623,8 @@ def make_live_grid(tk):
                     if getattr(self.app, "live_show_info", False) and r is not None:
                         self._info_overlay(texts, canvas, r, x, y, cw, ch, small)
                     self._audio_meter(canvas, texts, cell["ip"], x, y, cw, ch, small)
+                    if r is not None and not self.single:
+                        self._status_badge(texts, r, x, y, cw, ch, small)
                 if not self.single and self.zoom is None:
                     cv2.rectangle(canvas, (x, y), (x + cw - 1, y + ch - 1),
                                   (150, 150, 150) if self.wall is not None else (70, 70, 70), 1)
@@ -1668,6 +1670,14 @@ def make_live_grid(tk):
                 self.photo = ImageTk.PhotoImage(img)
                 self.label.configure(image=self.photo)
 
+        def _status_badge(self, texts, r, x, y, cw, ch, small):
+            """Góc phải dưới: tốc độ luồng phát + tình trạng kết nối (xanh / vàng / đỏ) – luôn hiện."""
+            import qc_health as H
+            txt, lv = H.status_badge(r.stats(), small)
+            if txt:
+                col = {"ok": (120, 235, 120), "warn": (255, 210, 90), "crit": (255, 110, 90)}.get(lv, (220, 220, 220))
+                texts.append((x + cw - 6, y + ch - 6, txt, col, 9 if small else 11, "rd"))
+
         def _audio_meter(self, canvas, texts, ip, x, y, cw, ch, small):
             """Ô đang phát tiếng: vạch mức âm dọc ở mép phải (xanh / vàng / đỏ) + chữ 'TIẾNG'."""
             import qc_audio as AU
@@ -1675,7 +1685,7 @@ def make_live_grid(tk):
             if lv is None:
                 return
             bw = 8 if small else 12
-            x1, y0, y1 = x + cw - bw - 4, y + 24, y + ch - 24
+            x1, y0, y1 = x + cw - bw - 4, y + 40, y + ch - 30        # chừa góc trên (zoom) và góc dưới (tình trạng)
             if y1 - y0 < 20:
                 return
             cv2.rectangle(canvas, (x1, y0), (x1 + bw, y1), (40, 40, 40), -1)
@@ -1684,7 +1694,7 @@ def make_live_grid(tk):
             col = (60, 200, 60) if frac < 0.7 else (40, 200, 230) if frac < 0.9 else (50, 50, 230)
             if frac > 0:
                 cv2.rectangle(canvas, (x1, top), (x1 + bw, y1), col, -1)
-            texts.append((x1 + bw, y1 + 4, "TIẾNG", (120, 230, 120), 9 if small else 10, "ra"))
+            texts.append((x1 + bw, y0 - 16, "TIẾNG", (120, 230, 120), 9 if small else 10, "ra"))
 
         def toggle_audio(self, idx):
             import qc_audio as AU

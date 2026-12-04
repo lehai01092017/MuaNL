@@ -5,6 +5,8 @@
   Windows qua Stereo Mix hoặc sound card), video file lấy tiếng trong file; nghe tiếng 1 nguồn mỗi lúc + vạch mức âm.
   Màn hình đang làm nguồn phát: cửa sổ Live View không vào được (tách cửa sổ, F11, trải màn hình, kéo vào đều bị chặn).
 - Nhãn mỗi ô Live View / Video Wall: "Nguồn N: Tên của nguồn" ở góc trái trên (gộp số ô và tên; bỏ chữ "Ô N" ở dưới).
+- Góc phải dưới mỗi ô luôn hiện tình trạng kết nối + tốc độ luồng: "● Đang phát · 2,35 Mbps · 15 fps" (xanh),
+  "● Đang kết nối…" / "● Không có hình mới N s" (vàng), "● Mất kết nối (lần N)" (đỏ).
 - Nguồn Video chọn được nhiều loại file: mp4, m4v, mkv, avi, mov, ts, m2ts, mts, flv, wmv, asf, webm, mpg, mpeg, vob,
   3gp, ogv, mxf, dv, luồng thô H.264 / H.265, gif.
 

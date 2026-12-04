@@ -1195,6 +1195,11 @@ class Runner:
         expect(txt.startswith("CPU ") and "RAM " in txt and ":" in txt and "luồng" in txt, "thanh sức khoẻ: " + txt)
         expect(any("cảnh báo" in p[0] and p[1] == "crit" for p in parts), "thanh sức khoẻ phải báo luồng lỗi: " + txt)
         expect(H.stream_line(st).count("·") >= 2, "dòng thông tin: " + H.stream_line(st))
+        expect(H.status_badge(st)[0].startswith("● Đang phát ·") and "fps" in H.status_badge(st)[0],
+               "nhãn tình trạng: " + H.status_badge(st)[0])
+        bad_st = POOL.get("rtmp://127.0.0.1:1/khong-co").stats()
+        expect(H.status_badge(bad_st)[1] == "crit" and "Mất kết nối" in H.status_badge(bad_st)[0],
+               "nhãn nguồn hỏng: " + H.status_badge(bad_st)[0])
         yield 1.0
         self.shot_window = self.root
 

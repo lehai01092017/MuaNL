@@ -71,3 +71,15 @@ def test_stream_reader_bad_url_counts_errors():
         assert H.stream_warnings(st)[0].startswith("Mất kết nối")
     finally:
         r.stop()
+
+
+def test_status_badge():
+    ok = {"status": "OK", "kbps": 2350, "fps": 15, "age": 0.2, "reconnects": 0}
+    assert H.status_badge(ok) == ("● Đang phát · 2,35 Mbps · 15 fps", "ok")
+    assert H.status_badge(ok, small=True) == ("● 2,35 Mbps", "ok")
+    assert H.status_badge(dict(ok, status="Mất kết nối", age=None, reconnects=3)) == ("● Mất kết nối (lần 3)", "crit")
+    assert H.status_badge(dict(ok, status="Đang kết nối", age=None)) == ("● Đang kết nối…", "warn")
+    assert H.status_badge(dict(ok, age=7))[1] == "warn"
+    assert H.status_badge(dict(ok, fps=3))[1] == "warn"
+    assert H.status_badge(dict(ok, kbps=None)) == ("● Đang phát · 15 fps", "ok")
+    assert H.status_badge(None) == ("", "?")
