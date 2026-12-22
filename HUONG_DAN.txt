@@ -232,7 +232,10 @@ Tác giả: Hailm – hai.le@tnnsi.vn
    - BỐ CỤC = cửa sổ chính + các cửa sổ tách (số ô, camera, luồng, zoom số từng ô, màn hình, vị trí, toàn màn hình).
      Tên bố cục hiện ở ô "Bố cục" và trên TIÊU ĐỀ mọi cửa sổ: "Live view – <tên> – Màn hình 2 – 16 ô".
      Chưa đặt tên = "(chưa lưu)". Có thay đổi chưa lưu thì có dấu * . "Lưu" / "Lưu thành…" / "Xoá".
-     Chọn bố cục khác: các cửa sổ tách cũ đóng lại, mở đúng bộ cửa sổ của bố cục mới, đúng màn hình.
+   - MỞ NHIỀU BỐ CỤC: chọn tên khác ở ô "Bố cục" thì bố cục đó mở ra CỬA SỔ RIÊNG, bố cục đang mở giữ nguyên.
+     Nút "Đang mở (n)": tick / bỏ tick để mở / đóng từng bố cục, "Đưa vào tab này", "Đóng mọi bố cục mở thêm".
+     Sửa trong cửa sổ riêng thì bấm "💾 Cập nhật" trên cửa sổ đó để lưu (nhớ cả màn hình, vị trí, toàn màn hình).
+     Muốn như cũ (chọn là thay bố cục trong tab): bỏ tick "Chọn ở ô Bố cục = mở thêm cửa sổ" trong nút "Đang mở".
      Mở app tự khôi phục bố cục lần trước. Màn hình đã lưu không còn -> cửa sổ về màn hình chính (có báo).
    - "⧉ Tách cửa sổ": cửa sổ mới GIỐNG HỆT lưới đang xem, tự đặt sang màn hình chưa có cửa sổ Live view.
      Nút "▾" bên cạnh: Tách lưới hiện tại · Cửa sổ trống (chọn số ô) · Sang màn hình ▸ (toàn màn hình trên màn hình đó)

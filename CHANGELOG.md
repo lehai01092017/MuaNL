@@ -1,5 +1,10 @@
 # CHANGELOG – QuetCamera
 
+## v2.6 – 22/12/2026 (bản build 1.x trên GitHub)
+- **Live View – mở nhiều bố cục cùng lúc**: chọn bố cục khác thì mở ra cửa sổ riêng, bố cục đang mở không bị đóng.
+  Nút "Đang mở (n)" để mở / đóng / đưa vào tab từng bố cục; mỗi cửa sổ có "💾 Cập nhật" riêng, nhớ màn hình + vị trí;
+  mở lại app tự khôi phục mọi bố cục đang mở. Tắt được để quay về cách cũ (chọn là thay bố cục trong tab).
+
 ## v2.5 – 05/12/2026 (bản build 1.x trên GitHub)
 - **Live View – nguồn Video (file) và Màn hình máy tính**: quay 1 màn hình làm nguồn phát; chọn âm thanh (âm thanh
   Windows qua Stereo Mix hoặc sound card), video file lấy tiếng trong file; nghe tiếng 1 nguồn mỗi lúc + vạch mức âm.
