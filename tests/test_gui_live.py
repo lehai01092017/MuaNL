@@ -442,3 +442,88 @@ def test_fake_monitor_2_and_layout_restore(env):
     assert b["name"] == "Hai màn" and b["n"] == 1 and b["mon"] == mon2["name"]
     assert b["cell3"] == ips[2] and b["main1"] == ips[1]
     assert "Hai màn" in b["title"] and "Màn hình 2" in b["title"]
+
+
+# ---------------------------------------------------------------- mở nhiều bố cục cùng lúc
+def two_layouts(live, mocks):
+    """TV2 rồi TV1 (đều chỉ nằm trong tab); kết thúc: TV1 đang mở trong tab."""
+    fill(live, mocks, ["plain2"], grid=9)
+    live.save_layout_as("TV2")
+    live.set_grid(4)
+    live.grid.cells[0] = None
+    live.grid.assign(0, mocks["plain1"].host)
+    live.save_layout_as("TV1")
+
+
+def test_pick_layout_keeps_open_one(ui):
+    root, app, live, mocks = ui
+    two_layouts(live, mocks)
+    live.pick_layout("TV2")
+    pump(root, 0.4)
+    assert live.layout_name == "TV1" and live.v_layout.get() == "TV1"          # tab giữ nguyên
+    assert live.grid.cells[0]["ip"] == mocks["plain1"].host
+    (w,) = live.extra_windows("TV2")
+    assert w.grid.grid == 9 and w.grid.cells[0]["ip"] == mocks["plain2"].host
+    assert "TV2" in w.top.title() and "TV1" not in w.top.title()
+    assert not live.dirty and not live.extra_dirty
+    assert live.pick_layout("TV2") is None and len(live.extra_windows("TV2")) == 1   # chọn lại: không mở trùng
+    # sửa ở cửa sổ riêng: chỉ TV2 đổi, lưu xong giữ dạng nằm trong tab + chỗ đặt cửa sổ
+    w.grid.assign(1, mocks["plain3"].host)
+    assert live.extra_dirty == {"TV2"} and not live.dirty
+    live.save_extra("TV2")
+    lay = live.layouts()
+    (m,) = lay["TV2"]["windows"]
+    assert m["embedded"] and m["win"]["rect"] and m["cells"][1]["ip"] == mocks["plain3"].host
+    assert len(lay["TV1"]["windows"]) == 1 and not live.extra_dirty            # TV1 không dính cửa sổ của TV2
+    live._fill_open_menu()
+    assert live.b_open["text"] == "Đang mở (2)"
+    # đưa TV2 vào tab: thành bố cục trong tab, hết cửa sổ riêng, vẫn nhớ chỗ đặt
+    live.load_layout("TV2")
+    assert live.layout_name == "TV2" and not live.windows and live.grid.cells[1]["ip"] == mocks["plain3"].host
+    live.save_layout()
+    assert live.layouts()["TV2"]["windows"][0]["win"] == m["win"]
+
+
+def test_tab_switch_keeps_extra_and_old_mode(ui):
+    root, app, live, mocks = ui
+    two_layouts(live, mocks)
+    live.save_layout_as("TV3")
+    live.open_extra("TV2")
+    live.load_layout("TV1")                                                    # đổi bố cục trong tab: TV2 không bị đóng
+    assert live.layout_name == "TV1" and live.open_extras() == ["TV2"]
+    live.extra_windows("TV2")[0].user_close()
+    assert not live.windows and not live.open_extras()
+    live.v_multi.set(False)
+    try:
+        live.pick_layout("TV2")                                                # cách cũ: thay trong tab
+        assert live.layout_name == "TV2" and not live.windows
+    finally:
+        live.v_multi.set(True)
+
+
+def test_extra_keeps_main_grid_when_its_window_closed(ui):
+    root, app, live, mocks = ui
+    fill(live, mocks, ["plain1"], grid=4)
+    live.detach_empty(4)
+    live.save_layout_as("Hai cửa sổ")
+    for w in list(live.windows):
+        w.close()
+    live.save_layout_as("Khác")
+    wins = live.open_extra("Hai cửa sổ")
+    assert len(wins) == 2
+    next(w for w in wins if w.main_grid).user_close()
+    live.save_extra("Hai cửa sổ")
+    s = live.layouts()["Hai cửa sổ"]["windows"]
+    assert len(s) == 2 and s[0]["embedded"] and s[0]["cells"][0]["ip"] == mocks["plain1"].host
+
+
+def test_restore_state_reopens_extras(ui):
+    root, app, live, mocks = ui
+    two_layouts(live, mocks)
+    live.open_extra("TV2")[0].grid.assign(2, mocks["plain3"].host)             # thay đổi chưa lưu
+    extras = [dict(live.extra_layout(n), dirty=n in live.extra_dirty) for n in live.open_extras()]
+    state = dict(live.current_layout(), extras=extras)
+    live.close_extra("TV2")
+    live._restore_state(state)
+    assert live.layout_name == "TV1" and live.extra_dirty == {"TV2"}
+    assert live.extra_windows("TV2")[0].grid.cells[2]["ip"] == mocks["plain3"].host

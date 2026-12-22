@@ -670,6 +670,8 @@ def normalize_layout(d):
             item["holds"] = holds
         if w.get("embedded"):
             item["embedded"] = True
+            if (w.get("win") or {}).get("rect"):            # chỗ đặt khi bố cục này mở thành cửa sổ riêng
+                item["win"] = clean_win(w["win"])
         else:
             item.update(monitor=w.get("monitor", ""), rect=list(w.get("rect") or [100, 100, 960, 600]),
                         fullscreen=bool(w.get("fullscreen")))
@@ -681,6 +683,14 @@ def normalize_layout(d):
     out = {"windows": wins}
     if (d or {}).get("name"):
         out["name"] = d["name"]
+    return out
+
+
+def clean_win(w):
+    """Vị trí cửa sổ của lưới chính khi bố cục mở thêm (không nằm trong tab)."""
+    out = {"monitor": w.get("monitor", ""), "rect": list(w["rect"]), "fullscreen": bool(w.get("fullscreen"))}
+    if w.get("rel"):
+        out["rel"] = [float(v) for v in w["rel"]][:4]
     return out
 
 
