@@ -1,6 +1,8 @@
 # HANDOVER – QuetCamera
 
 ## Tóm tắt (cho anh)
+- v2.6 (22/12/2026): Live View **mở nhiều bố cục cùng lúc** (chọn bố cục khác = mở cửa sổ riêng; nút "Đang mở (n)").
+  Nhánh `feat/nhieu-bo-cuc` gộp `quet-camera` theo lệnh anh.
 - v2.5 (05/12/2026): nhánh `feat/nguon-man-hinh` ĐÃ gộp `quet-camera` theo lệnh anh → GitHub Actions build, máy công ty
   tự cập nhật. Gồm: Live View thêm nguồn **Video (file)** và
   **Màn hình máy tính** có âm thanh; màn hình làm nguồn phát thì cửa sổ Live View không vào được; nhãn ô (nguồn = "Nguồn N:
@@ -10,6 +12,8 @@
 - Exe thử: `dist_nguon_man_hinh3\QuetCamera.exe` (chưa mở chạy thử exe; đã kiểm bằng mã nguồn).
 
 ## Cập nhật
+- 22/12/2026 · v2.6: pytest 227 đạt, 2 bỏ qua; selftest đạt (camera giả). Chưa thử camera thật + 2 màn hình thật.
+  Cửa sổ của bố cục mở thêm có `DetachedWindow.layout` = tên (None = thuộc bố cục trong tab); lưới chính nhớ chỗ ở `win`.
 - 05/12/2026 · `quet-camera` = v2.5: gộp `feat/nguon-man-hinh` (code 893de9a, phát hành bf41ab0, merge 68dff9f).
 - Kiểm tra: `python -m pytest -q -p no:cacheprovider` → 222 đạt, 2 bỏ qua; `python QuetCamera.py --selftest <thư mục>`
   → 45/45 bước đạt.
@@ -18,7 +22,7 @@
 - Không có. Đã gộp + push `quet-camera`.
 
 ## Việc kế tiếp
-1. Xem kết quả GitHub Actions của lần push `quet-camera` (v2.5); lỗi thì sửa trên nhánh mới rồi gộp lại.
+1. Thử thật v2.6: mở 2 bố cục trên 2 màn hình với camera thật, lưu vị trí, mở lại app.
 2. Thử thật: máy nhiều màn hình (chặn Live View vào màn làm nguồn), Stereo Mix / sound card, GPU NVIDIA (bộ đếm PDH).
 3. NDI (nếu anh duyệt) – cần NDI Runtime.
 

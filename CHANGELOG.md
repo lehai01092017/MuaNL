@@ -1,6 +1,6 @@
 # CHANGELOG – QuetCamera
 
-## Chưa phát hành (nhánh feat/nhieu-bo-cuc)
+## v2.6 – 22/12/2026 (bản build 1.x trên GitHub)
 - **Live View – mở nhiều bố cục cùng lúc**: chọn bố cục khác thì mở ra cửa sổ riêng, bố cục đang mở không bị đóng.
   Nút "Đang mở (n)" để mở / đóng / đưa vào tab từng bố cục; mỗi cửa sổ có "💾 Cập nhật" riêng, nhớ màn hình + vị trí;
   mở lại app tự khôi phục mọi bố cục đang mở. Tắt được để quay về cách cũ (chọn là thay bố cục trong tab).
