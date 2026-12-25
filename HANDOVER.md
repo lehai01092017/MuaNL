@@ -1,6 +1,7 @@
 # HANDOVER – QuetCamera
 
 ## Tóm tắt (cho anh)
+- v2.6.2 (25/12/2026): app luôn mở phóng to, hết lệch ra ngoài màn hình. Phát hành theo lệnh anh.
 - v2.6.1 (25/12/2026): app nhận cập nhật từ repo public riêng `lehai01092017/QuetCamera-update` (chỉ có exe) để đóng
   repo MuaNL sang private. **Cần anh quyết:** khi các máy đã lên bản này thì chuyển MuaNL sang private.
 - v2.6 (22/12/2026): Live View **mở nhiều bố cục cùng lúc** (chọn bố cục khác = mở cửa sổ riêng; nút "Đang mở (n)").
@@ -13,6 +14,7 @@
 - Exe thử: `dist_nguon_man_hinh3\QuetCamera.exe` (chưa mở chạy thử exe; đã kiểm bằng mã nguồn).
 
 ## Cập nhật
+- 25/12/2026 · v2.6.1 = build 1.26, đã đăng cả kênh cũ và kênh mới; thử thật 1.25 → 1.26 đạt. pytest 234 đạt, 2 bỏ qua.
 - 22/12/2026 · v2.6: pytest 227 đạt, 2 bỏ qua; selftest đạt (camera giả). Chưa thử camera thật + 2 màn hình thật.
   Cửa sổ của bố cục mở thêm có `DetachedWindow.layout` = tên (None = thuộc bố cục trong tab); lưới chính nhớ chỗ ở `win`.
 - 05/12/2026 · `quet-camera` = v2.5: gộp `feat/nguon-man-hinh` (code 893de9a, phát hành bf41ab0, merge 68dff9f).
@@ -28,6 +30,9 @@
 3. NDI (nếu anh duyệt) – cần NDI Runtime.
 
 ## Lưu ý và bẫy
+- **Bản dùng thử** (mã đã gộp `quet-camera`, bản thường không bị giới hạn): `python tools/build_dung_thu.py --phien-ban 2.6.2 --ngay 30`
+  → `dist_dung_thu/`. Giới hạn ở `qc_trial.py` (bản thường `DAYS = 0`). Đóng gói xong phải chạy `--selftest` và so SHA-256:
+  25/12/2026 máy DESKTOP-J6RGGO8 nhiều lần ghi exe ra ổ E bị sai vài byte (nghi RAM/CPU, chưa kết luận) → luôn so mã sau khi chép.
 - **Phát hành = 2 bước**: push `quet-camera` → đợi Actions build xong → `python tools/dang_kenh.py --dang` (chép exe từ
   nhánh `quet-camera-exe` sang kênh mới). Quên bước 2 thì máy từ v2.6.1 không thấy bản mới. Máy bản cũ (≤ 1.25) vẫn đọc
   kênh cũ trong MuaNL; MuaNL thành private thì các máy đó phải cài tay.

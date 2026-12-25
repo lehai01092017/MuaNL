@@ -1,6 +1,7 @@
 .venv/
 build/
 dist/
+dist_*/
 *.spec
 test-report/
 tests/devices.local.json
