@@ -1,6 +1,8 @@
 # HANDOVER – QuetCamera
 
 ## Tóm tắt (cho anh)
+- v2.6.1 (25/12/2026): app nhận cập nhật từ repo public riêng `lehai01092017/QuetCamera-update` (chỉ có exe) để đóng
+  repo MuaNL sang private. **Cần anh quyết:** khi các máy đã lên bản này thì chuyển MuaNL sang private.
 - v2.6 (22/12/2026): Live View **mở nhiều bố cục cùng lúc** (chọn bố cục khác = mở cửa sổ riêng; nút "Đang mở (n)").
   Nhánh `feat/nhieu-bo-cuc` gộp `quet-camera` theo lệnh anh.
 - v2.5 (05/12/2026): nhánh `feat/nguon-man-hinh` ĐÃ gộp `quet-camera` theo lệnh anh → GitHub Actions build, máy công ty
@@ -8,7 +10,6 @@
   **Màn hình máy tính** có âm thanh; màn hình làm nguồn phát thì cửa sổ Live View không vào được; nhãn ô (nguồn = "Nguồn N:
   Tên", camera = IP như cũ, tên dài cắt "…"); góc phải dưới mỗi ô hiện tình trạng kết nối + tốc độ; báo lỗi file video
   (OneDrive chưa tải về / không giải mã); thanh tình trạng máy ở dưới cùng, 1 dòng, có GPU + Mạng.
-- Cần anh quyết: không có.
 - Exe thử: `dist_nguon_man_hinh3\QuetCamera.exe` (chưa mở chạy thử exe; đã kiểm bằng mã nguồn).
 
 ## Cập nhật
@@ -27,6 +28,11 @@
 3. NDI (nếu anh duyệt) – cần NDI Runtime.
 
 ## Lưu ý và bẫy
+- **Phát hành = 2 bước**: push `quet-camera` → đợi Actions build xong → `python tools/dang_kenh.py --dang` (chép exe từ
+  nhánh `quet-camera-exe` sang kênh mới). Quên bước 2 thì máy từ v2.6.1 không thấy bản mới. Máy bản cũ (≤ 1.25) vẫn đọc
+  kênh cũ trong MuaNL; MuaNL thành private thì các máy đó phải cài tay.
+- `keystore/muanl.jks` ở nhánh `main` của MuaNL đã từng public → coi như lộ, nên đổi khoá ký Android.
+- `tests/test_windows.py` chạy bằng PowerShell; trong Git Bash bị trượt giả vì `find` của Unix che `find.exe`.
 - `quet-camera` là nhánh phát hành: push vào là máy công ty tự cập nhật. Chỉ gộp khi anh bảo.
 - Commit: add từng file, message qua file + `git commit -F`.
 - **Heredoc trong công cụ Bash làm mất 1 dấu `\`** (`\\x00` thành byte NUL, `\\U` thành `\U` → SyntaxError). Chuỗi có `\`

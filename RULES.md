@@ -7,4 +7,5 @@
 - (05/12/2026) Mỗi lần sửa chỉ chạy test + selftest của phần bị ảnh hưởng; chạy đủ khi build exe hoặc trước khi gộp `quet-camera`.
 - (05/12/2026) Build exe thử ra thư mục `dist_*` mới khi anh đang mở exe cũ; không tự tắt phần mềm của anh.
 - (05/12/2026) Tự kiểm tra không được tự bật webcam / camera của máy anh; chỉ bật khi đặt biến môi trường riêng.
+- (25/12/2026) Kênh cập nhật công khai chỉ chứa exe, hướng dẫn và version.json; không đưa mã nguồn lên đó.
 - (05/12/2026) Nguồn video OBS: làm VirtualCam, Webcam/USB, SRT và RTMP qua mediamtx trước; NDI để sau.

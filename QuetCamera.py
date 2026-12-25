@@ -39,7 +39,7 @@ APP_AUTHOR = "Hailm"
 APP_EMAIL = "hai.le@tnnsi.vn"
 UPDATE_URL = os.environ.get(
     "QUETCAMERA_UPDATE_URL",
-    "https://raw.githubusercontent.com/lehai01092017/MuaNL/quet-camera-exe/version.json")
+    "https://raw.githubusercontent.com/lehai01092017/QuetCamera-update/main/version.json")
 
 DEFAULT_PORTS = "80,8000,8080,8899,2020"
 CAM_COLUMNS = ["STT", "IP", "Dải", "MAC", "Hãng (MAC)", "Loại (đoán)", "Tin cậy", "Hãng", "Model", "Firmware", "Serial",
