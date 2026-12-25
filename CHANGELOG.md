@@ -1,5 +1,8 @@
 # CHANGELOG – QuetCamera
 
+## v2.6.1 – 25/12/2026 (bản build 1.x trên GitHub)
+- Đổi nơi nhận bản cập nhật sang kênh riêng của QuetCamera. Cần cập nhật lên bản này để tiếp tục nhận các bản sau.
+
 ## v2.6 – 22/12/2026 (bản build 1.x trên GitHub)
 - **Live View – mở nhiều bố cục cùng lúc**: chọn bố cục khác thì mở ra cửa sổ riêng, bố cục đang mở không bị đóng.
   Nút "Đang mở (n)" để mở / đóng / đưa vào tab từng bố cục; mỗi cửa sổ có "💾 Cập nhật" riêng, nhớ màn hình + vị trí;
