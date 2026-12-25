@@ -390,6 +390,7 @@ def ping_sweep(ips, timeout_ms=1000, resolve_names=False, workers=64, on_progres
 # ---------------------------------------------------------------- lưu thiết lập cho lần mở sau
 from qc_store import (settings_path, load_settings, save_settings, protect, unprotect,  # noqa: E402,F401
                       app_dir, backup_dir, CameraStore)
+import qc_trial  # noqa: E402
 
 
 # ---------------------------------------------------------------- tự cập nhật
@@ -510,6 +511,15 @@ def enable_dpi_awareness():
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
+
+
+def show_expired():
+    import tkinter as tk
+    from tkinter import messagebox
+    root = tk.Tk()
+    root.withdraw()
+    messagebox.showwarning(APP_NAME, qc_trial.expired_message(), parent=root)
+    root.destroy()
 
 
 def run_gui(selftest_dir=None):
@@ -694,10 +704,14 @@ def run_gui(selftest_dir=None):
     help_menu = tk.Menu(mb_help, tearoff=0)
     mb_help["menu"] = help_menu
     b_upd = ttk.Button(header, text="⟳ Kiểm tra cập nhật")
-    b_upd.pack(side="right")
+    if not qc_trial.DAYS:
+        b_upd.pack(side="right")
     b_sum = ttk.Button(header, text="📊 Xuất Excel tổng hợp")
     b_sum.pack(side="right", padx=(0, 16))
     ttk.Label(header, textvariable=v_upd, foreground="#555").pack(side="right", padx=(0, 10))
+    v_trial = tk.StringVar()
+    if qc_trial.DAYS:
+        ttk.Label(header, textvariable=v_trial, foreground="#C00000").pack(side="right", padx=(0, 10))
     ttk.Label(header, text=APP_NAME.upper() + " – IP, MAC, Serial camera, Ping và Tìm kiếm",
               font=("Segoe UI", 11, "bold")).pack(side="left")
     nb = ttk.Notebook(root)
@@ -1184,10 +1198,24 @@ def run_gui(selftest_dir=None):
         root.after(200, poll)
 
     root.after(200, poll)
+
+    def trial_tick():
+        """Bản dùng thử: hiện số ngày còn lại, hết hạn giữa chừng thì lưu thiết lập rồi đóng app."""
+        left = qc_trial.days_left()
+        if left == 0:
+            persist()
+            messagebox.showwarning(APP_NAME, qc_trial.expired_message())
+            root.destroy()
+            return
+        v_trial.set(f"Còn {left} ngày dùng thử")
+        root.after(30 * 60 * 1000, trial_tick)
+
+    if qc_trial.DAYS and not selftest_dir:
+        trial_tick()
     if selftest_dir:
         import qc_selftest
         root.after(1200, lambda: qc_selftest.run(app, selftest_dir))
-    elif APP_VERSION != "dev":
+    elif APP_VERSION != "dev" and not qc_trial.DAYS:
         root.after(1500, lambda: check_async(False))   # tự kiểm tra bản mới khi mở
     root.mainloop()
     return getattr(app, "selftest_code", 0)
@@ -1229,6 +1257,9 @@ def _fetch_version_info(timeout=10):
 def update_cli(apply=False):
     """--update-check: mã thoát 10 = có bản mới, 0 = đang mới nhất, 1 = lỗi.
     --update-apply: tải, kiểm SHA-256, thay file exe đang chạy rồi chạy lại bằng --version (nhật ký %TEMP%\\quetcamera_update.log)."""
+    if qc_trial.DAYS:
+        print("Bản dùng thử không tự cập nhật.")
+        return 2
     try:
         info = _fetch_version_info()
     except Exception as e:
@@ -1307,6 +1338,11 @@ def main():
         return
     if a.update_check or a.update_apply:
         sys.exit(update_cli(apply=a.update_apply))
+    if qc_trial.days_left() == 0:
+        print(qc_trial.expired_message())
+        if a.ping is None and not a.range and not a.range_file:
+            show_expired()
+        sys.exit(3)
     import qc_report as R
     from qc_ui import write_xlsx_multi
     text = ""
