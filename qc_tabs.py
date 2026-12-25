@@ -38,6 +38,21 @@ def geom(x, y, w, h):
     return f"{int(w)}x{int(h)}+{int(x)}+{int(y)}"
 
 
+def start_rect(saved, mons):
+    """Vị trí cửa sổ chính khi mở app: giữa màn hình dùng lần trước, luôn nằm trọn trong màn hình.
+    Màn hình đó không còn (hoặc chưa lưu / lưu hỏng) -> màn hình gần nhất / màn hình chính."""
+    import re
+    import qc_liveview as L
+    if not mons:
+        return None
+    m = re.fullmatch(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", saved or "")
+    mon = L.primary(mons)
+    if m:
+        w, h, x, y = (int(v) for v in m.groups())
+        mon = L.find_monitor(L.monitor_of([x, y, w, h], mons), mons) or mon
+    return L.center_rect(mon, 1366, 800)
+
+
 def init_sash(pw, frac):
     """Đặt vị trí thanh chia lần đầu khi PanedWindow đã có kích thước thật (tab vừa hiện)."""
     state = {"done": False}

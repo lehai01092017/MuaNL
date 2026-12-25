@@ -533,7 +533,15 @@ def run_gui(selftest_dir=None):
     cfg = load_settings()
     root = tk.Tk()
     root.title(f"{APP_NAME} – IP, MAC, Serial (ONVIF)   ·   phiên bản {APP_VERSION}")
-    root.geometry(cfg.get("geometry") or "1366x800")
+    if selftest_dir:
+        root.geometry(cfg.get("geometry") or "1366x800")
+    else:                                     # luôn mở phóng to; bấm thu nhỏ thì cửa sổ nằm giữa màn hình
+        import qc_liveview
+        rect = qc_tabs.start_rect(cfg.get("geometry"), qc_liveview.monitors())
+        root.geometry(qc_tabs.geom(*rect) if rect else "1366x800")
+        if IS_WIN:
+            root.update_idletasks()
+            root.state("zoomed")
     qc_tabs.apply_scaling(root)
     globe = tk.PhotoImage(data=GLOBE_PNG)
     q = queue.Queue()
