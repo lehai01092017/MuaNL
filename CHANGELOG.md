@@ -1,6 +1,6 @@
 # CHANGELOG – QuetCamera
 
-## Chưa phát hành (2.6.2)
+## v2.6.2 – 25/12/2026 (bản build 1.x trên GitHub)
 - App luôn mở phóng to toàn màn hình, trên màn hình dùng lần trước. Sửa lỗi cửa sổ mở lệch ra ngoài màn hình.
 
 ## v2.6.1 – 25/12/2026 (bản build 1.x trên GitHub)

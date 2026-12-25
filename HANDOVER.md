@@ -1,6 +1,7 @@
 # HANDOVER – QuetCamera
 
 ## Tóm tắt (cho anh)
+- v2.6.2 (25/12/2026): app luôn mở phóng to, hết lệch ra ngoài màn hình. Phát hành theo lệnh anh.
 - v2.6.1 (25/12/2026): app nhận cập nhật từ repo public riêng `lehai01092017/QuetCamera-update` (chỉ có exe) để đóng
   repo MuaNL sang private. **Cần anh quyết:** khi các máy đã lên bản này thì chuyển MuaNL sang private.
 - v2.6 (22/12/2026): Live View **mở nhiều bố cục cùng lúc** (chọn bố cục khác = mở cửa sổ riêng; nút "Đang mở (n)").
@@ -29,9 +30,9 @@
 3. NDI (nếu anh duyệt) – cần NDI Runtime.
 
 ## Lưu ý và bẫy
-- **Bản dùng thử** (nhánh `feat/ban-dung-thu`, chưa gộp): `python tools/build_dung_thu.py --phien-ban 2.6.1 --ngay 30`
+- **Bản dùng thử** (mã đã gộp `quet-camera`, bản thường không bị giới hạn): `python tools/build_dung_thu.py --phien-ban 2.6.2 --ngay 30`
   → `dist_dung_thu/`. Giới hạn ở `qc_trial.py` (bản thường `DAYS = 0`). Đóng gói xong phải chạy `--selftest` và so SHA-256:
-  25/12/2026 một exe ghi thẳng ra ổ E bị hỏng nội dung (Failed to extract), đóng gói ra ổ C rồi chép sang thì đúng.
+  25/12/2026 máy DESKTOP-J6RGGO8 nhiều lần ghi exe ra ổ E bị sai vài byte (nghi RAM/CPU, chưa kết luận) → luôn so mã sau khi chép.
 - **Phát hành = 2 bước**: push `quet-camera` → đợi Actions build xong → `python tools/dang_kenh.py --dang` (chép exe từ
   nhánh `quet-camera-exe` sang kênh mới). Quên bước 2 thì máy từ v2.6.1 không thấy bản mới. Máy bản cũ (≤ 1.25) vẫn đọc
   kênh cũ trong MuaNL; MuaNL thành private thì các máy đó phải cài tay.
