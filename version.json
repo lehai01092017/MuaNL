@@ -1,0 +1,7 @@
+{
+ "version": "1.27",
+ "notes": "App luôn mở toàn màn hình, sửa lỗi cửa sổ mở lệch ra ngoài màn hình (v2.6.2)",
+ "size": 92764866,
+ "sha256": "82452a11f90c2e021da359d06131be7df08827cd6537b7b2d3cd4d18c9939a2c",
+ "url": "https://raw.githubusercontent.com/lehai01092017/MuaNL/b3338d920f12aa30a167d9a3d12f59858ca0137d/QuetCamera.exe"
+}
